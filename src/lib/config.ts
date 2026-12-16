@@ -5,7 +5,7 @@ export const SPELL_SHEET_URL =
   "https://docs.google.com/spreadsheets/d/e/2PACX-1vSAoMf6YpLoNMbBQKLLguU6GszTe9AFT0Dnxnm2r9Fec7F41DBNkOlOJ2GrCC215BjpkpQa8D-TbBYG/pub?gid=1103645191&single=true&output=csv";
 
 export const TRYSTERO_CONFIG = { appId: "jogioh-beta-v1" };
-export const TRYSTERO_ESM = "https://esm.sh/trystero/nostr";
+export const TRYSTERO_ESM = "https://esm.sh/trystero@0.21.5/nostr";
 
 export const ROOM_WORDS = [
   "STAR", "GOLD", "CRAZY", "KILLER", "WORLD", "OCEAN", "STONE", "STEEL",
