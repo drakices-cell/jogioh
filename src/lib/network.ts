@@ -38,7 +38,8 @@ export async function unirseASala(
   try {
     const mod: any = await import(/* @vite-ignore */ TRYSTERO_ESM);
     room = mod.joinRoom({ ...TRYSTERO_CONFIG }, codigo);
-    const [send] = room.onAction("jogioh", (data: any) => {
+    const [send, receive] = room.makeAction("jogioh");
+    receive((data: any) => {
       onMessage?.(data);
     });
     room.onPeerJoin((id: string) => {
