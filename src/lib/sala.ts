@@ -1,0 +1,23 @@
+export type SalaConfig = {
+  modo: "1v1" | "2v2";
+  codigo: string;
+  nombre: string;
+  esCreador: boolean;
+  creador: string;
+  orden: string[];
+  equipo1: string[];
+  equipo2: string[];
+  practica: boolean;
+};
+
+let cfg: SalaConfig | null = null;
+
+export function setSala(c: SalaConfig) {
+  cfg = c;
+}
+export function getSala(): SalaConfig | null {
+  return cfg;
+}
+export function limpiarSala() {
+  cfg = null;
+}

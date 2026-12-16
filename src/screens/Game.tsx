@@ -1,0 +1,1335 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Ficha,
+  Handlers,
+  Jugador,
+  Mano,
+  Partida,
+  Posicion,
+  TableroJugador,
+} from "../components/Board";
+import { Btn, CardTile, ContextMenu, MenuItem, Modal, Rotulo } from "../components/ui";
+import { Card, atq, def, efecto, esMonstruo, norm, nombre, useCards } from "../lib/cards";
+import { ZonaId, ZONAS } from "../lib/config";
+import { descargarLog, formatearAccion, horaAhora, LogEntry } from "../lib/log";
+import { enviar, netEstado, salirDeSala, setHandler } from "../lib/network";
+import { getSala, limpiarSala } from "../lib/sala";
+import { barajar, Deck, getActiveDeck } from "../lib/store";
+import { setUsadas } from "../lib/feedback";
+
+const OCULTA = (n: number): Card[] =>
+  Array.from({ length: n }, () => ({ cardType: "monster", Nombre: "carta oculta" } as Card));
+
+let contador = 0;
+const nuevoUid = () => `f${++contador}-${Date.now().toString(36)}`;
+
+type Src = { desde: "campo"; uid: string } | { desde: "mano"; idx: number };
+
+function crearJugador(id: string, equipo: 1 | 2 | null, deck: Deck | null, catalogo: Card[]): Jugador {
+  const idx = new Map<string, Card>(catalogo.map((c) => [nombre(c), c]));
+  const cartas = deck ? barajar(deck.principal.map((n) => idx.get(n)).filter(Boolean) as Card[]) : [];
+  const mano = cartas.splice(0, 5);
+  const extra = deck ? (deck.extra.map((n) => idx.get(n)).filter(Boolean) as Card[]) : [];
+  return {
+    id,
+    nombre: id,
+    equipo,
+    lp: 0,
+    deck: cartas,
+    mano,
+    cementerio: [],
+    destierro: [],
+    extra,
+    campo: [],
+    fase: 1,
+    robado: false,
+  };
+}
+
+function crearPartida(catalogo: Card[]): Partida {
+  const cfg = getSala()!;
+  const deck = getActiveDeck();
+  const jugadores: Record<string, Jugador> = {};
+  cfg.orden.forEach((id) => {
+    const equipo = cfg.modo === "1v1" ? null : cfg.equipo1.includes(id) ? 1 : 2;
+    const esYo = id === cfg.nombre;
+    jugadores[id] = esYo
+      ? crearJugador(id, equipo, deck, catalogo)
+      : crearJugador(id, equipo, null, []);
+    if (cfg.modo === "1v1") jugadores[id].lp = 8000;
+  });
+  return {
+    modo: cfg.modo,
+    creador: cfg.creador,
+    orden: [...cfg.orden],
+    turno: 0,
+    primeraRonda: true,
+    equipo1: [...cfg.equipo1],
+    equipo2: [...cfg.equipo2],
+    teamLP: { 1: cfg.modo === "2v2" ? 16000 : 0, 2: cfg.modo === "2v2" ? 16000 : 0 },
+    jugadores,
+    iniciada: true,
+  };
+}
+
+export default function Game({ salir, ir }: { salir: () => void; ir: (r: string) => void }) {
+  const cfg = getSala();
+  const { cards } = useCards();
+  const ref = useRef<Partida | null>(null);
+  const [partida, setPartida] = useState<Partida | null>(null);
+  const [log, setLog] = useState<LogEntry[]>([]);
+  const [ocultas, setOcultas] = useState(0);
+  const [ctx, setCtx] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [modal, setModal] = useState<any>(null);
+  const [sel, setSel] = useState<number | null>(null);
+  const [toast, setToast] = useState<{ texto: string; card?: Card } | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [logMovil, setLogMovil] = useState(false);
+  const [lpGolpe, setLpGolpe] = useState(0);
+
+  const yoId = cfg?.nombre || "";
+  const esCompanero = (id: string) =>
+    !!cfg && cfg.modo === "2v2" &&
+    ((cfg.equipo1.includes(yoId) && cfg.equipo1.includes(id)) ||
+      (cfg.equipo2.includes(yoId) && cfg.equipo2.includes(id)));
+
+  const setP = (fn: (p: Partida) => void) => {
+    if (!ref.current) return;
+    const next = structuredClone(ref.current);
+    fn(next);
+    ref.current = next;
+    setPartida(next);
+    return next;
+  };
+
+  const notificar = (texto: string) => {
+    setAviso(texto);
+    setTimeout(() => setAviso(null), 3200);
+  };
+
+  /* ---------------- init ---------------- */
+  useEffect(() => {
+    if (!cfg) return;
+    setHandler(onMsg);
+    const drop = (e: Event) => {
+      const d = (e as CustomEvent).detail as { zona: ZonaId; data: string; owner?: string };
+      soltar(d.zona, d.data, d.owner);
+    };
+    window.addEventListener("jogioh-drop", drop);
+    return () => {
+      window.removeEventListener("jogioh-drop", drop);
+      setHandler(() => {});
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // crea la partida cuando ya hay catálogo cargado
+  useEffect(() => {
+    if (!cfg || ref.current || cards.length === 0) return;
+    const p = crearPartida(cards);
+    ref.current = p;
+    setPartida(p);
+    enviar({ tipo: "estado", pid: yoId, estado: p.jugadores[yoId] });
+    enviar({ tipo: "sistema", texto: `${yoId} entró en la sala` });
+    enviar({ tipo: "pedido" });
+    const t1 = setTimeout(() => enviar({ tipo: "pedido" }), 1600);
+    const t2 = setTimeout(() => enviar({ tipo: "pedido" }), 4200);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cards.length]);
+
+  /* ---------------- red ---------------- */
+  function relDe(jugador: string): LogEntry["rel"] {
+    if (jugador === yoId) return "yo";
+    if (esCompanero(jugador)) return "compañero";
+    return "rival";
+  }
+
+  function onMsg(msg: any) {
+    if (!msg || msg.pid === yoId) return;
+    switch (msg.tipo) {
+      case "estado": {
+        const est: Jugador = structuredClone(msg.estado);
+        if (msg.pid !== yoId && !esCompanero(msg.pid)) est.mano = OCULTA(est.mano.length);
+        setP((p) => {
+          if (p.jugadores[msg.pid]) p.jugadores[msg.pid] = est;
+        });
+        break;
+      }
+      case "log": {
+        const entrada: LogEntry = {
+          hora: msg.hora || horaAhora(),
+          jugador: msg.jugador,
+          accion: msg.accion,
+          datos: msg.datos || {},
+          texto: msg.texto,
+          rel: relDe(msg.jugador),
+        };
+        setLog((l) => [...l, entrada]);
+        break;
+      }
+      case "lp": {
+        setP((p) => {
+          if (p.modo === "1v1" && p.jugadores[msg.pid]) p.jugadores[msg.pid].lp = msg.valor;
+          else p.teamLP[msg.equipo as 1 | 2] = msg.valor;
+        });
+        setLpGolpe((x) => x + 1);
+        break;
+      }
+      case "turno": {
+        setP((p) => {
+          p.turno = msg.turno;
+          p.primeraRonda = msg.primeraRonda;
+        });
+        break;
+      }
+      case "mostrar": {
+        setToast({ texto: `${msg.de} te mostró: ${msg.carta}`, card: msg.cartaObj });
+        setTimeout(() => setToast(null), 4200);
+        break;
+      }
+      case "sistema": {
+        setLog((l) => [
+          ...l,
+          { hora: horaAhora(), jugador: "Sistema", accion: "sistema", datos: {}, texto: msg.texto, rel: "sistema" },
+        ]);
+        break;
+      }
+      case "pedido": {
+        if (ref.current && ref.current.jugadores[yoId]) {
+          enviar({ tipo: "estado", pid: yoId, estado: ref.current.jugadores[yoId] });
+        }
+        break;
+      }
+    }
+  }
+
+  /* ---------------- emisión ---------------- */
+  function hacer(accion: string, datos: any, fn: (p: Partida) => void) {
+    setP(fn);
+    const yo = ref.current!.jugadores[yoId];
+    const texto = formatearAccion(yo.nombre, accion, datos);
+    const entrada: LogEntry = { hora: horaAhora(), jugador: yo.nombre, accion, datos, texto, rel: "yo" };
+    setLog((l) => [...l, entrada]);
+    enviar({ tipo: "log", hora: entrada.hora, jugador: yo.nombre, accion, datos, texto });
+    enviar({ tipo: "estado", pid: yoId, estado: ref.current!.jugadores[yoId] });
+  }
+
+  const yo = partida?.jugadores[yoId];
+  const esMiTurno = !!partida && partida.orden[partida.turno] === yoId;
+  const sinRobo = !!partida && partida.primeraRonda && esMiTurno;
+
+  /* ---------------- acciones ---------------- */
+  function robar() {
+    if (!yo) return;
+    if (yo.deck.length === 0) {
+      notificar("Tu deck está vacío: no puedes robar (derrota manual).");
+      return;
+    }
+    hacer("robarCarta", {}, (p) => {
+      const j = p.jugadores[yoId];
+      const c = j.deck.shift();
+      if (c) j.mano.push(c);
+    });
+    setSel(null);
+  }
+
+  function barajarDeck() {
+    hacer("barajear", {}, (p) => {
+      p.jugadores[yoId].deck = barajar(p.jugadores[yoId].deck);
+    });
+  }
+
+  function buscarCarta(c: Card) {
+    hacer("buscarCarta", { carta: nombre(c) }, (p) => {
+      const j = p.jugadores[yoId];
+      const i = j.deck.findIndex((x) => nombre(x) === nombre(c));
+      if (i >= 0) {
+        const [c2] = j.deck.splice(i, 1);
+        j.mano.push(c2);
+      }
+      j.deck = barajar(j.deck);
+    });
+    setModal(null);
+  }
+
+  function zonaValida(c: Card, z: ZonaId): boolean {
+    const t = norm(c.Tipo || "");
+    if (z === "Mo" || z === "Me") return esMonstruo(c);
+    if (z === "Pe") return esMonstruo(c);
+    if (z === "C") return t.includes("campo");
+    if (z === "Ma") return !esMonstruo(c) || t.includes("campo") || norm(c.Pendulo) === "si";
+    return false;
+  }
+
+  function soltar(z: ZonaId, data: string, owner?: string) {
+    if (!data || !data.startsWith("i:")) return;
+    if (owner && owner !== yoId) {
+      notificar("Ese tablero es del rival: su tablero lo controla él.");
+      return;
+    }
+    intentarColocar(parseInt(data.slice(2), 10), z);
+  }
+
+  function intentarColocar(idx: number, z: ZonaId) {
+    if (!yo) return;
+    const c = yo.mano[idx];
+    if (!c) return;
+    if (!zonaValida(c, z)) {
+      notificar(`${nombre(c)} no puede ir en ${ZONAS[z]}.`);
+      return;
+    }
+    const ocupadas = yo.campo.filter((f) => f.zona === z).length;
+    const tope: Record<string, number> = { Mo: 6, Ma: 4, Pe: 2, Me: 2, C: 1 };
+    if (tope[z] && ocupadas >= tope[z]) {
+      notificar(`${ZONAS[z]} llena (${ocupadas}/${tope[z]}).`);
+      return;
+    }
+    setModal({ t: "colocar", idx, zona: z });
+  }
+
+  function colocar(idx: number, z: ZonaId, pos: Posicion, cara: boolean) {
+    hacer(
+      "colocarCarta",
+      { carta: nombre(yo!.mano[idx]), zona: z, boca: cara ? "arriba" : "abajo", posicion: pos },
+      (p) => {
+        const j = p.jugadores[yoId];
+        const c = j.mano.splice(idx, 1)[0];
+        if (!c) return;
+        j.campo.push({
+          uid: nuevoUid(),
+          card: c,
+          zona: z,
+          cara,
+          pos,
+          atk: esMonstruo(c) ? atq(c) : null,
+          def: esMonstruo(c) ? def(c) : null,
+        });
+      }
+    );
+    setModal(null);
+    setSel(null);
+  }
+
+  function conFicha(uid: string, fn: (f: Ficha, j: Jugador) => void) {
+    return (p: Partida) => {
+      const j = p.jugadores[yoId];
+      const f = j.campo.find((x) => x.uid === uid);
+      if (f) fn(f, j);
+    };
+  }
+
+  function voltear(f: Ficha) {
+    hacer(
+      "voltearCarta",
+      { carta: nombre(f.card), zona: f.zona },
+      conFicha(f.uid, (x) => (x.cara = !x.cara))
+    );
+  }
+
+  function cambiarPosicion(f: Ficha, pos: Posicion) {
+    hacer(
+      "cambiarPosicion",
+      { carta: nombre(f.card), posicion: pos },
+      conFicha(f.uid, (x) => (x.pos = pos))
+    );
+  }
+
+  function modificarStat(f: Ficha, stat: "ATQ" | "DEF", valor: number) {
+    const anterior = stat === "ATQ" ? f.atk : f.def;
+    hacer(
+      "modificarStats",
+      { stat, carta: nombre(f.card), anterior, nuevo: valor },
+      conFicha(f.uid, (x) => (stat === "ATQ" ? (x.atk = valor) : (x.def = valor)))
+    );
+    setModal(null);
+  }
+
+  function mover(src: Src, destino: "cementerio" | "destierro" | "mano") {
+    if (!yo) return;
+    let c: Card | null = null;
+    if (src.desde === "campo") c = yo.campo.find((x) => x.uid === src.uid)?.card || null;
+    else c = yo.mano[src.idx] || null;
+    if (!c) return;
+    const accion =
+      destino === "cementerio" ? "enviarCementerio" : destino === "destierro" ? "desterrar" : "regresarMano";
+    hacer(accion, { carta: nombre(c) }, (p) => {
+      const j = p.jugadores[yoId];
+      let cc: Card | null = null;
+      if (src.desde === "campo") {
+        const i = j.campo.findIndex((x) => x.uid === src.uid);
+        if (i >= 0) cc = j.campo.splice(i, 1)[0].card;
+      } else if (src.desde === "mano" && j.mano[src.idx]) {
+        cc = j.mano.splice(src.idx, 1)[0];
+      }
+      if (!cc) return;
+      if (destino === "cementerio") j.cementerio.push(cc);
+      else if (destino === "destierro") j.destierro.push(cc);
+      else j.mano.push(cc);
+    });
+    setSel(null);
+  }
+
+  function regresarDelCementerio(i: number, destino: "mano" | "Mo" | "Me") {
+    if (!yo) return;
+    const c = yo.cementerio[i];
+    if (!c) return;
+    hacer("regresarCementerio", { carta: nombre(c), destino }, (p) => {
+      const j = p.jugadores[yoId];
+      const [cc] = j.cementerio.splice(i, 1);
+      if (!cc) return;
+      if (destino === "mano") j.mano.push(cc);
+      else
+        j.campo.push({
+          uid: nuevoUid(),
+          card: cc,
+          zona: destino,
+          cara: true,
+          pos: "ATK",
+          atk: esMonstruo(cc) ? atq(cc) : null,
+          def: esMonstruo(cc) ? def(cc) : null,
+        });
+    });
+  }
+
+  function invocarDeExtra(i: number, z: ZonaId, pos: Posicion) {
+    if (!yo) return;
+    const c = yo.extra[i];
+    if (!c) return;
+    hacer(
+      "invocarExtraDeck",
+      { carta: nombre(c) },
+      (p) => {
+        const j = p.jugadores[yoId];
+        const [cc] = j.extra.splice(i, 1);
+        if (!cc) return;
+        j.campo.push({
+          uid: nuevoUid(),
+          card: cc,
+          zona: z,
+          cara: true,
+          pos,
+          atk: atq(cc),
+          def: def(cc),
+        });
+      }
+    );
+    setModal(null);
+  }
+
+  function darCarta(idx: number, receptor: string) {
+    if (!yo || !yo.mano[idx]) return;
+    hacer("darCarta", { receptor }, (p) => {
+      const j = p.jugadores[yoId];
+      const [c] = j.mano.splice(idx, 1);
+      if (c && p.jugadores[receptor]) p.jugadores[receptor].mano.push(c);
+    });
+    setModal(null);
+  }
+
+  function mostrarCarta(idx: number, para: "todos" | "compañero") {
+    if (!yo || !yo.mano[idx]) return;
+    const c = yo.mano[idx];
+    const destino = para === "todos" ? "todos" : "tu compañero";
+    hacer("mostrarCarta", { carta: nombre(c), receptor: destino }, () => {});
+    enviar({
+      tipo: "mostrar",
+      de: yoId,
+      carta: nombre(c),
+      cartaObj: c,
+      para,
+      pid: `${Math.random()}`,
+    });
+    setToast({ texto: `Mostraste ${nombre(c)} a ${destino}`, card: c });
+    setTimeout(() => setToast(null), 3000);
+  }
+
+  function modificarLP(delta: number) {
+    if (!yo) return;
+    const esEquipo = partida!.modo === "2v2";
+    const anterior = esEquipo ? partida!.teamLP[yo.equipo as 1 | 2] : yo.lp;
+    const nuevo = Math.max(0, anterior + delta);
+    const alcance = esEquipo ? `los LP del Equipo ${yo.equipo}` : "sus LP";
+    hacer(
+      "modificarLP",
+      { anterior, nuevo, diferencia: nuevo - anterior, alcance },
+      (p) => {
+        if (p.modo === "1v1") p.jugadores[yoId].lp = nuevo;
+        else p.teamLP[yo.equipo as 1 | 2] = nuevo;
+      }
+    );
+    enviar({
+      tipo: "lp",
+      pid: yoId,
+      equipo: yo.equipo,
+      valor: nuevo,
+    });
+    setLpGolpe((x) => x + 1);
+    setModal(null);
+  }
+
+  function declararAtaque(uid: string, objetivo: string) {
+    const f = yo?.campo.find((x) => x.uid === uid);
+    if (!f) return;
+    hacer("declararAtaque", { atacante: nombre(f.card), objetivo }, () => {});
+    setModal(null);
+  }
+
+  function pasarFase() {
+    if (!esMiTurno) return;
+    hacer("pasarFase", {}, (p) => (p.jugadores[yoId].fase = 2));
+  }
+
+  function terminarTurno() {
+    if (!esMiTurno || !partida) return;
+    const n = (partida.turno + 1) % partida.orden.length;
+    const segundaVuelta = !partida.primeraRonda;
+    hacer("terminarTurno", {}, (p) => {
+      p.turno = n;
+      p.jugadores[yoId].fase = 1;
+      const sig = p.jugadores[p.orden[n]];
+      if (sig) {
+        sig.fase = 1;
+        sig.robado = false;
+      }
+      if (p.primeraRonda) p.primeraRonda = false;
+    });
+    void segundaVuelta;
+    enviar({ tipo: "turno", turno: n, primeraRonda: false });
+  }
+
+  /* ---------------- menús ---------------- */
+  function menuFicha(f: Ficha): MenuItem[] {
+    const mia = f.uid && yo?.campo.some((x) => x.uid === f.uid);
+    if (!mia) {
+      return f.cara
+        ? [{ label: "Ver información de la carta", onClick: () => setModal({ t: "info", f }) }]
+        : [{ label: "Carta boca abajo — no manipulable", onClick: () => notificar("Carta boca abajo del rival.") }];
+    }
+    const esMon = esMonstruo(f.card);
+    const items: MenuItem[] = [
+      { label: f.cara ? "Voltear boca abajo" : "Voltear boca arriba", onClick: () => voltear(f) },
+    ];
+    if (esMon) {
+      items.push({
+        label: f.pos === "ATK" ? "Cambiar a DEF" : "Cambiar a ATK",
+        onClick: () => cambiarPosicion(f, f.pos === "ATK" ? "DEF" : "ATK"),
+      });
+      items.push({ label: "Modificar ATQ…", onClick: () => setModal({ t: "stat", f, stat: "ATQ" }) });
+      items.push({ label: "Modificar DEF…", onClick: () => setModal({ t: "stat", f, stat: "DEF" }) });
+      if (f.pos === "ATK" && (f.zona === "Mo" || f.zona === "Me")) {
+        items.push({
+          label: "Atacar…",
+          sub: partida?.primeraRonda && esMiTurno ? "no permitido en el turno 1" : "",
+          onClick: () => {
+            if (partida?.primeraRonda && esMiTurno) {
+              notificar("El primer jugador no puede atacar en su turno 1.");
+              return;
+            }
+            setModal({ t: "ataque", f });
+          },
+        });
+      }
+    }
+    items.push({ sep: true, label: "", onClick: () => {} });
+    items.push({ label: "Regresar a la mano", onClick: () => mover({ desde: "campo", uid: f.uid }, "mano") });
+    items.push({ label: "Enviar al cementerio", onClick: () => mover({ desde: "campo", uid: f.uid }, "cementerio") });
+    items.push({ label: "Desterrar", onClick: () => mover({ desde: "campo", uid: f.uid }, "destierro") });
+    items.push({ label: "Ver información", onClick: () => setModal({ t: "info", f }) });
+    return items;
+  }
+
+  function menuMano(idx: number): MenuItem[] {
+    const items: MenuItem[] = [
+      { label: "Mostrar a todos", onClick: () => mostrarCarta(idx, "todos") },
+    ];
+    if (cfg?.modo === "2v2") {
+      const comp = cfg.equipo1.concat(cfg.equipo2).find((id) => id !== yoId && esCompanero(id));
+      if (comp)
+        items.push({ label: `Mostrar a ${comp}`, onClick: () => mostrarCarta(idx, "compañero") });
+      items.push({ label: "Dar carta a…", onClick: () => setModal({ t: "dar", idx }) });
+    } else {
+      const rival = cfg?.orden.find((id) => id !== yoId);
+      if (rival) items.push({ label: `Dar carta a ${rival}`, onClick: () => setModal({ t: "dar", idx }) });
+    }
+    items.push({ sep: true, label: "", onClick: () => {} });
+    items.push({ label: "Enviar al cementerio", onClick: () => mover({ desde: "mano", idx }, "cementerio") });
+    items.push({ label: "Desterrar", onClick: () => mover({ desde: "mano", idx }, "destierro") });
+    return items;
+  }
+
+  /* ---------------- derivados ---------------- */
+  const rivales = useMemo(
+    () => (partida ? partida.orden.filter((id) => id !== yoId && !esCompanero(id)) : []),
+    [partida, yoId] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const companeroId = useMemo(
+    () => (partida && cfg?.modo === "2v2" ? partida.orden.find((id) => id !== yoId && esCompanero(id)) : undefined),
+    [partida] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  if (!cfg) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-8 text-center">
+        <p className="font-display text-4xl font-black italic text-tinta">¡SIN SALA!</p>
+        <p className="font-ui uppercase tracking-widest text-paper/70">Vuelve al menú y crea o únete a una sala</p>
+        <Btn onClick={salir}>Volver al menú</Btn>
+      </div>
+    );
+  }
+
+  if (!partida || !yo) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-8 text-center">
+        <p className="font-display text-4xl font-black italic text-gold">Preparando la mesa…</p>
+        <p className="max-w-md font-ui uppercase tracking-widest text-paper/70">
+          Cargando el catálogo de cartas desde Google Sheets (o desde la caché local).
+        </p>
+        <Btn onClick={salir}>Volver al menú</Btn>
+      </div>
+    );
+  }
+
+  if (yo.deck.length === 0 && yo.campo.length === 0 && yo.mano.length === 0) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-8 text-center">
+        <p className="font-display text-4xl font-black italic text-tinta">¡NECESITAS UN MAZO!</p>
+        <p className="max-w-md font-ui uppercase tracking-widest text-paper/70">
+          No hay mazo activo o está vacío. Crea uno en el constructor y selecciónalo para jugar.
+        </p>
+        <Btn onClick={salir}>Volver al menú</Btn>
+      </div>
+    );
+  }
+
+  const turnoActual = partida.orden[partida.turno];
+  const faseTexto =
+    partida.orden[partida.turno] === yoId
+      ? yo.fase === 1
+        ? "Fase 1 — Invocación"
+        : "Fase 2 — Activación"
+      : `Turno de ${turnoActual}`;
+
+  const lpDe = (j: Jugador) =>
+    partida.modo === "2v2" ? partida.teamLP[j.equipo as 1 | 2] : j.lp;
+
+  const handlers: Handlers = {
+    onZonaClick: (z) => {
+      if (sel !== null) {
+        intentarColocar(sel, z);
+        return;
+      }
+      if (z === "DK") robar();
+      else if (z === "CE") setModal({ t: "ce" });
+      else if (z === "DC") setModal({ t: "dc" });
+      else if (z === "ED") setModal({ t: "ed" });
+    },
+    onZonaContext: (z, e) => {
+      e.preventDefault();
+      if (z === "DK") {
+        setCtx({
+          x: e.clientX,
+          y: e.clientY,
+          items: [
+            { label: "Buscar carta en el deck", onClick: () => setModal({ t: "buscar" }) },
+            { label: "Barajear el deck", onClick: barajarDeck },
+            { label: "Robar una carta", onClick: robar },
+          ],
+        });
+      }
+    },
+    onFichaContext: (f, e) => {
+      e.preventDefault();
+      setCtx({ x: e.clientX, y: e.clientY, items: menuFicha(f) });
+    },
+    onFichaClick: (f) => setModal({ t: "info", f }),
+    onDrop: (z, e) => soltar(z, e.dataTransfer.getData("text/plain")),
+    seleccion: sel !== null ? { origen: "mano", idx: sel } : null,
+    onFichaDrop: () => {},
+  };
+  (handlers as any).yoId = yoId;
+
+  const logPanel = (
+    <div className="flex h-full min-h-[300px] flex-col border-2 border-ink3 bg-ink2">
+      <div className="flex items-center justify-between border-b-2 border-ink3 bg-ink px-3 py-2">
+        <Rotulo className="text-gold">Registro de partida</Rotulo>
+        <div className="flex gap-2">
+          <button
+            onClick={() => setOcultas(log.length)}
+            className="font-ui text-[10px] uppercase tracking-widest text-paper/60 hover:text-gold"
+          >
+            Limpiar vista
+          </button>
+          <button
+            onClick={() => descargarLog(log)}
+            className="font-ui text-[10px] uppercase tracking-widest text-paper/60 hover:text-gold"
+          >
+            Descargar .txt
+          </button>
+        </div>
+      </div>
+      <div
+        className="flex-1 space-y-1.5 overflow-y-auto p-3"
+        ref={(el) => {
+          if (el && ocultas < log.length) el.scrollTop = el.scrollHeight;
+        }}
+      >
+        {log.slice(ocultas).map((e, i) => (
+          <p
+            key={`${e.hora}-${i}`}
+            className={`entra-log border-l-2 pl-2 text-[13px] leading-snug ${
+              e.rel === "yo"
+                ? "border-paper/60 text-paper"
+                : e.rel === "compañero"
+                  ? "border-hielo text-hielo"
+                  : e.rel === "rival"
+                    ? "border-tinta text-tinta"
+                    : "border-gold text-gold"
+            }`}
+          >
+            <span className="tabnum opacity-60">[{e.hora}]</span> <b className="font-ui uppercase">{e.jugador}</b>{" "}
+            {e.texto.replace(/^\[[^\]]+\]\s*/, "")}
+          </p>
+        ))}
+        {log.length === 0 && (
+          <p className="font-ui text-xs uppercase tracking-widest text-paper/40">
+            Todavía no pasó nada. Juega.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+
+  const barraSuperior = (
+    <div className="mb-3 flex flex-wrap items-center gap-3 border-2 border-ink3 bg-ink px-3 py-2">
+      <span className="bg-gold px-2 py-1 font-ui text-[11px] font-bold uppercase tracking-widest text-ink">
+        {partida.modo}
+      </span>
+      <span className="font-ui text-[11px] uppercase tracking-widest text-paper/50">Sala</span>
+      <span className="font-ui text-sm uppercase tracking-[0.2em] text-gold">{cfg.codigo}</span>
+      <span
+        className={`border px-2 py-1 font-ui text-[11px] uppercase tracking-widest ${
+          esMiTurno ? "border-gold text-gold" : "border-ink3 text-paper/60"
+        }`}
+      >
+        {faseTexto}
+      </span>
+      <span className="font-ui text-[10px] uppercase tracking-widest text-paper/40">
+        {netEstado().mode === "p2p" ? "P2P nostr" : netEstado().mode === "local" ? "local (pestañas)" : "sin red"}
+        {partida.modo === "2v2" ? ` · Equipo ${yo.equipo}` : ""}
+      </span>
+
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        {esMiTurno && (
+          <>
+            {yo.fase === 1 ? (
+              <Btn onClick={pasarFase}>Pasar a Fase de Activación</Btn>
+            ) : (
+              <Btn onClick={terminarTurno}>Terminar turno</Btn>
+            )}
+          </>
+        )}
+        <Btn variante="ghost" onClick={() => setLogMovil(true)} className="xl:hidden">
+          Registro
+        </Btn>
+        <Btn
+          variante="violet"
+          onClick={() => {
+            const usadas = new Set<string>();
+            yo.mano.forEach((c) => usadas.add(nombre(c)));
+            yo.campo.forEach((f) => usadas.add(nombre(f.card)));
+            yo.deck.forEach((c) => usadas.add(nombre(c)));
+            setUsadas([...usadas]);
+            salirDeSala();
+            limpiarSala();
+            ir("#/feedback");
+          }}
+        >
+          Terminar partida
+        </Btn>
+        <Btn
+          variante="ghost"
+          onClick={() => {
+            salirDeSala();
+            limpiarSala();
+            salir();
+          }}
+        >
+          Salir
+        </Btn>
+      </div>
+    </div>
+  );
+
+  const equipoLP =
+    partida.modo === "2v2" ? (
+      <div className="mb-3 flex flex-wrap gap-3">
+        <div className="flex items-center gap-3 border-2 border-hielo bg-hielo/10 px-4 py-2">
+          <span className="font-ui text-[11px] uppercase tracking-widest text-hielo">Equipo 1</span>
+          <span key={`e1-${lpGolpe}`} className="font-display text-4xl font-black tabnum text-hielo golpe">
+            {partida.teamLP[1]}
+          </span>
+        </div>
+        <div className="flex items-center gap-3 border-2 border-tinta bg-tinta/10 px-4 py-2">
+          <span className="font-ui text-[11px] uppercase tracking-widest text-tinta">Equipo 2</span>
+          <span key={`e2-${lpGolpe}`} className="font-display text-4xl font-black tabnum text-tinta golpe">
+            {partida.teamLP[2]}
+          </span>
+        </div>
+        <Btn variante="ghost" onClick={() => setModal({ t: "lp" })}>
+          Modificar LP del equipo
+        </Btn>
+      </div>
+    ) : null;
+
+  const manos = (
+    <div className="mt-3 space-y-2">
+      {partida.modo === "2v2" && companeroId && partida.jugadores[companeroId] && (
+        <div className="flex items-center gap-2 overflow-x-auto border-2 border-ink3 bg-ink px-3 py-2">
+          <span className="shrink-0 font-ui text-[11px] uppercase tracking-widest text-hielo">
+            Mano de tu compañero
+          </span>
+          {partida.jugadores[companeroId].mano.map((c, i) => (
+            <CardTile key={i} card={c} className="h-16 w-12 shrink-0" compacta />
+          ))}
+          {partida.jugadores[companeroId].mano.length === 0 && (
+            <span className="font-ui text-[11px] uppercase tracking-widest text-paper/40">vacía</span>
+          )}
+        </div>
+      )}
+      <div className="flex items-center gap-3 border-2 border-ink3 bg-ink px-3 py-2">
+        <div className="shrink-0">
+          <Rotulo className="text-gold">Tu mano ({yo.mano.length})</Rotulo>
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              onClick={() => setModal({ t: "lp" })}
+              className="font-display text-2xl font-black tabnum text-gold golpe"
+              title="Modificar LP"
+              key={lpGolpe}
+            >
+              {lpDe(yo)}
+            </button>
+            <span className="font-ui text-[10px] uppercase tracking-widest text-paper/40">LP</span>
+          </div>
+        </div>
+        <div className="min-w-0 flex-1">
+          <Mano
+            mano={yo.mano}
+            seleccion={sel}
+            onSeleccionar={(i) => setSel(sel === i ? null : i)}
+            onContext={(i, e) => {
+              e.preventDefault();
+              setCtx({ x: e.clientX, y: e.clientY, items: menuMano(i) });
+            }}
+            onDragStart={(i, e) => e.dataTransfer.setData("text/plain", `i:${i}`)}
+          />
+        </div>
+      </div>
+      {sel !== null && (
+        <p className="text-center font-ui text-[11px] uppercase tracking-widest text-gold">
+          Carta seleccionada — elige una zona del campo o arrastra. Click en la carta para deseleccionar.
+        </p>
+      )}
+    </div>
+  );
+
+  const tableros =
+    partida.modo === "1v1" ? (
+      <div className="space-y-3">
+        {rivales[0] && (
+          <TableroJugador
+            j={partida.jugadores[rivales[0]]}
+            lado="arriba"
+            h={handlers}
+            esTurno={turnoActual === rivales[0]}
+            lpTexto={String(lpDe(partida.jugadores[rivales[0]]))}
+            equipo={partida.jugadores[rivales[0]].equipo}
+          />
+        )}
+        <div className="flex items-center gap-3">
+          <Btn
+            variante="ghost"
+            onClick={() => setModal({ t: "lp" })}
+            title="Modificar tus LP"
+          >
+            LP {lpDe(yo)} · modificar
+          </Btn>
+          <span className="font-ui text-[11px] uppercase tracking-widest text-paper/40">
+            {sinRobo ? "Turno 1: no robas ni atacas" : "Todo es manual: el daño lo calculas tú"}
+          </span>
+        </div>
+        <TableroJugador
+          j={yo}
+          lado="abajo"
+          h={handlers}
+          esTurno={esMiTurno}
+          lpTexto={String(lpDe(yo))}
+          equipo={yo.equipo}
+        />
+      </div>
+    ) : (
+      <div className="grid gap-3 lg:grid-cols-2">
+        {rivales.slice(0, 2).map((id) => (
+          <TableroJugador
+            key={id}
+            j={partida.jugadores[id]}
+            lado="arriba"
+            compacto
+            h={handlers}
+            esTurno={turnoActual === id}
+            lpTexto={String(lpDe(partida.jugadores[id]))}
+            equipo={partida.jugadores[id].equipo}
+          />
+        ))}
+        <TableroJugador
+          j={yo}
+          lado="abajo"
+          compacto
+          h={handlers}
+          esTurno={esMiTurno}
+          lpTexto={String(lpDe(yo))}
+          equipo={yo.equipo}
+        />
+        {companeroId && partida.jugadores[companeroId] && (
+          <TableroJugador
+            j={partida.jugadores[companeroId]}
+            lado="abajo"
+            compacto
+            h={handlers}
+            esTurno={turnoActual === companeroId}
+            lpTexto={String(lpDe(partida.jugadores[companeroId]))}
+            equipo={partida.jugadores[companeroId].equipo}
+          />
+        )}
+      </div>
+    );
+
+  return (
+    <div className="min-h-screen pb-6">
+      {barraSuperior}
+      {equipoLP}
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 overflow-x-auto pb-2">
+          {tableros}
+          {manos}
+        </div>
+        <aside className="hidden xl:block">{logPanel}</aside>
+      </div>
+
+      {/* registro móvil */}
+      {logMovil && (
+        <div className="fixed inset-0 z-40 flex justify-end bg-black/70" onClick={() => setLogMovil(false)}>
+          <div className="h-full w-full max-w-md p-2" onClick={(e) => e.stopPropagation()}>
+            <div className="flex h-full flex-col gap-2">
+              <Btn variante="ghost" onClick={() => setLogMovil(false)}>
+                Cerrar registro
+              </Btn>
+              <div className="min-h-0 flex-1">{logPanel}</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {ctx && <ContextMenu x={ctx.x} y={ctx.y} items={ctx.items} onClose={() => setCtx(null)} />}
+      {toast && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-6 halftone">
+          <div className="panel-gold panel max-w-lg p-6 text-center corta">
+            <p className="font-display text-3xl font-black italic text-gold">{toast.texto}</p>
+            {toast.card && (
+              <div className="mx-auto mt-4 w-40">
+                <CardTile card={toast.card} className="aspect-[3/4]" />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {aviso && (
+        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 border-2 border-tinta bg-tinta px-5 py-3 font-ui uppercase tracking-wider text-paper shadow-[6px_6px_0_#000] corta">
+          {aviso}
+        </div>
+      )}
+
+      {modal && (
+        <Modal titulo={modalTitulo(modal)} onClose={() => setModal(null)} ancho="max-w-3xl">
+          <ContenidoModal
+            key={`${modal.t}-${modal.uid || modal.idx || ""}`}
+            modal={modal}
+            partida={partida}
+            yo={yo}
+            yoId={yoId}
+            esCompanero={esCompanero}
+            onCerrar={() => setModal(null)}
+            onBuscar={buscarCarta}
+            onColocar={colocar}
+            onRegresar={regresarDelCementerio}
+            onInvocar={invocarDeExtra}
+            onDar={darCarta}
+            onStats={modificarStat}
+            onLP={modificarLP}
+            onAtaque={declararAtaque}
+            catalogo={cards}
+          />
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function modalTitulo(m: any): string {
+  const t: Record<string, string> = {
+    ce: "Cementerio",
+    dc: "Destierro",
+    ed: "Extra Deck",
+    buscar: "Buscar carta en tu deck",
+    colocar: "Colocar carta",
+    info: "Información de la carta",
+    ataque: "Declarar ataque",
+    stat: "Modificar estadística",
+    lp: "Modificar puntos de vida",
+    dar: "Dar carta a otro jugador",
+  };
+  return t[m.t] || "Acción";
+}
+
+function ContenidoModal({
+  modal,
+  partida,
+  yo,
+  yoId,
+  esCompanero,
+  onCerrar,
+  onBuscar,
+  onColocar,
+  onRegresar,
+  onInvocar,
+  onDar,
+  onStats,
+  onLP,
+  onAtaque,
+  catalogo,
+}: any) {
+  const [valor, setValor] = useState<string>("");
+  const [destino, setDestino] = useState<string>("");
+
+  if (modal.t === "colocar") {
+    const c: Card = yo.mano[modal.idx];
+    if (!c) return <p className="font-ui uppercase tracking-widest text-paper/60">La carta ya no está en tu mano.</p>;
+    const esMon = esMonstruo(c);
+    return (
+      <div className="space-y-4">
+        <div className="flex gap-4">
+          <div className="w-32 shrink-0">
+            <CardTile card={c} className="aspect-[3/4]" />
+          </div>
+          <div>
+            <p className="font-display text-2xl font-black italic text-gold">{nombre(c)}</p>
+            <p className="font-ui text-sm uppercase tracking-wider text-paper/60">
+              {c.Tipo} {c.Subtipo ? `· ${c.Subtipo}` : ""} → {(ZONAS as Record<string, string>)[modal.zona]}
+            </p>
+            <p className="mt-2 text-sm text-paper/70">{efecto(c).slice(0, 240)}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {esMon ? (
+            <>
+              <Btn onClick={() => onColocar(modal.idx, modal.zona, "ATK", true)}>Colocar en ATK (vertical)</Btn>
+              <Btn variante="violet" onClick={() => onColocar(modal.idx, modal.zona, "DEF", false)}>
+                Colocar en DEF (boca abajo)
+              </Btn>
+            </>
+          ) : (
+            <>
+              <Btn onClick={() => onColocar(modal.idx, modal.zona, "ATK", true)}>Boca arriba</Btn>
+              <Btn variante="violet" onClick={() => onColocar(modal.idx, modal.zona, "ATK", false)}>
+                Boca abajo
+              </Btn>
+            </>
+          )}
+          <Btn variante="ghost" onClick={onCerrar}>
+            Cancelar
+          </Btn>
+        </div>
+      </div>
+    );
+  }
+
+  if (modal.t === "info") {
+    const f: Ficha = modal.f;
+    return (
+      <div className="flex flex-col gap-4 md:flex-row">
+        <div className="w-40 shrink-0">
+          <CardTile card={f.card} className="aspect-[3/4]" />
+          <p className="mt-2 text-center font-ui text-[11px] uppercase tracking-widest text-paper/50">
+            {f.zona} · {f.pos} · {f.cara ? "boca arriba" : "boca abajo"}
+          </p>
+        </div>
+        <div className="min-w-0 flex-1">
+          <h3 className="font-display text-3xl font-black italic text-gold">{nombre(f.card)}</h3>
+          <p className="font-ui text-sm uppercase tracking-wider text-paper/60">
+            {f.card.Tipo} {f.card.Subtipo ? `· ${f.card.Subtipo}` : ""} {f.card.Parte ? `· Parte ${f.card.Parte}` : ""}
+          </p>
+          <div className="mt-3 grid grid-cols-3 gap-2 border-y border-ink3 py-2 font-ui uppercase tabnum">
+            <span className="text-paper/50">ATQ <b className="ml-1 text-gold">{f.atk ?? "—"}</b></span>
+            <span className="text-paper/50">DEF <b className="ml-1 text-gold">{f.def ?? "—"}</b></span>
+            <span className="text-paper/50">Nivel <b className="ml-1 text-gold">{f.card["Nivel-Rango-Link"] || "—"}</b></span>
+          </div>
+          <p className="mt-3 max-h-56 overflow-y-auto text-sm leading-relaxed text-paper/90">
+            {efecto(f.card) || "Sin texto de efecto."}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (modal.t === "ce" || modal.t === "dc" || modal.t === "ed" || modal.t === "buscar") {
+    const enDeck = modal.t === "buscar";
+    const lista: Card[] = enDeck
+      ? yo.deck
+      : modal.t === "ce"
+        ? yo.cementerio
+        : modal.t === "dc"
+          ? yo.destierro
+          : yo.extra;
+    const titulo = enDeck
+      ? `Tu deck — ${lista.length} cartas`
+      : modal.t === "ce"
+        ? `Cementerio — ${lista.length} cartas`
+        : modal.t === "dc"
+          ? `Destierro — ${lista.length} cartas`
+          : `Extra Deck — ${lista.length} cartas`;
+    return (
+      <div>
+        <p className="mb-3 font-ui text-xs uppercase tracking-widest text-gold">{titulo}</p>
+        {lista.length === 0 ? (
+          <p className="py-10 text-center font-ui uppercase tracking-widest text-paper/50">Vacío</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {lista.map((c, i) => (
+              <div key={`${nombre(c)}-${i}`} className="space-y-1">
+                <CardTile
+                  card={c}
+                  className="aspect-[3/4] cursor-pointer"
+                  onClick={enDeck ? () => onBuscar(c) : undefined}
+                />
+                {modal.t === "ce" && (
+                  <div className="flex flex-wrap gap-1">
+                    <button
+                      onClick={() => onRegresar(i, "mano")}
+                      className="border border-ink3 px-1 font-ui text-[10px] uppercase text-paper/80 hover:border-gold hover:text-gold"
+                    >
+                      → mano
+                    </button>
+                    <button
+                      onClick={() => onRegresar(i, "Mo")}
+                      className="border border-ink3 px-1 font-ui text-[10px] uppercase text-paper/80 hover:border-gold hover:text-gold"
+                    >
+                      → Mo
+                    </button>
+                    <button
+                      onClick={() => onRegresar(i, "Me")}
+                      className="border border-ink3 px-1 font-ui text-[10px] uppercase text-paper/80 hover:border-gold hover:text-gold"
+                    >
+                      → Me
+                    </button>
+                  </div>
+                )}
+                {modal.t === "ed" && (
+                  <button
+                    onClick={() => setDestino(`inv:${i}`)}
+                    className="w-full border border-gold px-1 font-ui text-[10px] uppercase text-gold hover:bg-gold hover:text-ink"
+                  >
+                    Invocar…
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {modal.t === "ed" && destino.startsWith("inv:") && (
+          <div className="mt-4 border-2 border-gold p-3">
+            <p className="mb-2 font-ui text-xs uppercase tracking-widest text-gold">
+              ¿Dónde invocas {nombre(lista[parseInt(destino.slice(4), 10)])}?
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Btn onClick={() => onInvocar(parseInt(destino.slice(4), 10), "Me", "ATK")}>Zona Me · ATK</Btn>
+              <Btn onClick={() => onInvocar(parseInt(destino.slice(4), 10), "Mo", "ATK")}>Zona Mo · ATK</Btn>
+              <Btn variante="violet" onClick={() => onInvocar(parseInt(destino.slice(4), 10), "Mo", "DEF")}>
+                Zona Mo · DEF
+              </Btn>
+              <Btn variante="ghost" onClick={() => setDestino("")}>
+                Cancelar
+              </Btn>
+            </div>
+          </div>
+        )}
+        {enDeck && (
+          <p className="mt-3 font-ui text-[11px] uppercase tracking-wider text-paper/50">
+            Solo tú (y tu compañero en 2v2) ves esta lista. Al elegir, el deck se baraja.
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  if (modal.t === "ataque") {
+    const f: Ficha = modal.f;
+    const objetivos: { id: string; f: Ficha }[] = [];
+    Object.values(partida.jugadores).forEach((j: any) => {
+      if (j.id === yoId || esCompanero(j.id)) return;
+      j.campo
+        .filter((x: Ficha) => (x.zona === "Mo" || x.zona === "Me") && x.cara)
+        .forEach((x: Ficha) => objetivos.push({ id: j.id, f: x }));
+    });
+    return (
+      <div className="space-y-4">
+        <p className="font-ui text-sm uppercase tracking-wider text-paper/70">
+          Atacas con <b className="text-gold">{nombre(f.card)}</b> ({f.atk} ATQ). El daño lo calculan los jugadores.
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {objetivos.map(({ id, f: o }) => (
+            <button
+              key={o.uid}
+              onClick={() => onAtaque(f.uid, `${nombre(o.card)} (${id})`)}
+              className="border-2 border-ink3 bg-ink px-3 py-2 text-left hover:border-gold"
+            >
+              <span className="font-ui text-sm uppercase tracking-wide text-paper">{nombre(o.card)}</span>
+              <span className="ml-2 font-ui text-xs tabnum text-gold">
+                {o.pos} {o.atk ?? "—"}/{o.def ?? "—"}
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="border-t border-ink3 pt-3">
+          <p className="mb-2 font-ui text-xs uppercase tracking-widest text-paper/50">Ataque directo</p>
+          <div className="flex flex-wrap gap-2">
+            {partida.orden
+              .filter((id: string) => id !== yoId && !esCompanero(id))
+              .map((id: string) => (
+                <Btn key={id} variante="violet" onClick={() => onAtaque(f.uid, `directo a ${id}`)}>
+                  Directo a {id}
+                </Btn>
+              ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (modal.t === "stat") {
+    const f: Ficha = modal.f;
+    const actual = modal.stat === "ATQ" ? f.atk : f.def;
+    return (
+      <div className="space-y-4">
+        <p className="font-ui text-sm uppercase tracking-wider text-paper/70">
+          {modal.stat} de <b className="text-gold">{nombre(f.card)}</b> — escribe el nuevo valor total (suma o resta
+          a mano).
+        </p>
+        <div className="flex items-center gap-3">
+          <span className="font-display text-3xl font-black tabnum text-paper/50">{actual ?? "—"}</span>
+          <span className="font-display text-3xl text-gold">→</span>
+          <input
+            autoFocus
+            type="number"
+            value={valor}
+            onChange={(e) => setValor(e.target.value)}
+            placeholder={String(actual ?? 0)}
+            className="w-40 border-2 border-ink3 bg-ink px-3 py-2 font-display text-2xl tabnum text-gold outline-none focus:border-gold"
+          />
+        </div>
+        <div className="flex gap-2">
+          <Btn
+            onClick={() => {
+              const v = parseInt(valor, 10);
+              if (Number.isNaN(v)) return;
+              onStats(f, modal.stat, v);
+            }}
+          >
+            Guardar nuevo valor
+          </Btn>
+          <Btn variante="ghost" onClick={onCerrar}>
+            Cancelar
+          </Btn>
+        </div>
+      </div>
+    );
+  }
+
+  if (modal.t === "lp") {
+    const esEquipo = partida.modo === "2v2";
+    const actual = esEquipo ? partida.teamLP[yo.equipo] : yo.lp;
+    return (
+      <div className="space-y-4">
+        <p className="font-ui text-sm uppercase tracking-wider text-paper/70">
+          {esEquipo ? `LP del Equipo ${yo.equipo}` : "Tus LP"}:{" "}
+          <b className="text-gold tabnum">{actual}</b> — introduce la cantidad a sumar (positiva) o restar
+          (negativa).
+        </p>
+        <input
+          autoFocus
+          type="number"
+          value={valor}
+          onChange={(e) => setValor(e.target.value)}
+          placeholder="-2800"
+          className="w-56 border-2 border-ink3 bg-ink px-3 py-2 font-display text-3xl tabnum text-gold outline-none focus:border-gold"
+        />
+        <div className="flex flex-wrap gap-2">
+          {[-2000, -1000, -500, 500, 1000, 2000].map((d) => (
+            <button
+              key={d}
+              onClick={() => setValor(String((parseInt(valor || "0", 10) || 0) + d))}
+              className="border-2 border-ink3 px-2 py-1 font-ui text-sm tabnum text-paper/80 hover:border-gold hover:text-gold"
+            >
+              {d > 0 ? `+${d}` : d}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <Btn
+            onClick={() => {
+              const v = parseInt(valor, 10);
+              if (Number.isNaN(v) || v === 0) return;
+              onLP(v);
+            }}
+          >
+            Aplicar
+          </Btn>
+          <Btn variante="ghost" onClick={onCerrar}>
+            Cancelar
+          </Btn>
+        </div>
+        <p className="font-ui text-[11px] uppercase tracking-wider text-paper/40">
+          En 2v2 cualquier jugador del equipo puede modificar los LP compartidos.
+        </p>
+      </div>
+    );
+  }
+
+  if (modal.t === "dar") {
+    const otros: string[] = partida.orden.filter((id: string) => id !== yoId);
+    return (
+      <div className="space-y-3">
+        <p className="font-ui text-sm uppercase tracking-wider text-paper/70">
+          ¿A quién le das la carta? Saldrá de tu mano y entrará en la suya.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {otros.map((id: string) => (
+            <Btn key={id} onClick={() => onDar(modal.idx, id)}>
+              {id} {esCompanero(id) ? "(compañero)" : "(rival)"}
+            </Btn>
+          ))}
+          <Btn variante="ghost" onClick={onCerrar}>
+            Cancelar
+          </Btn>
+        </div>
+      </div>
+    );
+  }
+
+  void catalogo;
+  void onLP;
+  return null;
+}

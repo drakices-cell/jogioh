@@ -1,0 +1,229 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #0b0a0c;
+  --color-ink2: #17141b;
+  --color-ink3: #241f2c;
+  --color-paper: #f2ede3;
+  --color-paper2: #e3dccd;
+  --color-gold: #e8b33c;
+  --color-goldlt: #f6dfa0;
+  --color-golddk: #9c6f1e;
+  --color-violet: #6b2fa8;
+  --color-violetdk: #2a0f4a;
+  --color-tinta: #d8342b;
+  --color-hielo: #4ea8de;
+  --font-display: "Bodoni Moda", Georgia, serif;
+  --font-ui: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Archivo", system-ui, sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: #0b0a0c;
+  color: #f2ede3;
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* --- trama de puntos de impresión --- */
+.halftone {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1.3px);
+  background-size: 6px 6px;
+}
+.halftone-gold {
+  background-image: radial-gradient(rgba(232, 179, 60, 0.22) 1px, transparent 1.4px);
+  background-size: 7px 7px;
+}
+.halftone-violet {
+  background-image: radial-gradient(rgba(107, 47, 168, 0.5) 1.2px, transparent 1.5px);
+  background-size: 5px 5px;
+}
+
+/* --- viñetas --- */
+.panel {
+  background: #17141b;
+  border: 2px solid #000;
+  box-shadow: 0 0 0 1px #2b2434, 7px 7px 0 rgba(0, 0, 0, 0.55);
+}
+.panel-paper {
+  background: #f2ede3;
+  color: #17141b;
+  border: 3px solid #0b0a0c;
+  box-shadow: 7px 7px 0 #2a0f4a;
+}
+.panel-gold {
+  border: 2px solid #e8b33c;
+  box-shadow: 7px 7px 0 rgba(0, 0, 0, 0.6);
+}
+
+/* --- botones: corte seco, sin fades --- */
+.btn {
+  font-family: var(--font-ui);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  font-weight: 600;
+  border: 2px solid #000;
+  padding: 0.5rem 1rem;
+  transition: transform 120ms steps(2, end), background-color 120ms linear, color 120ms linear;
+  cursor: pointer;
+  line-height: 1.1;
+}
+.btn:active {
+  transform: translate(2px, 2px);
+}
+.btn-gold {
+  background: #e8b33c;
+  color: #0b0a0c;
+  box-shadow: 4px 4px 0 #000;
+}
+.btn-gold:hover {
+  background: #f6dfa0;
+  transform: translate(-1px, -1px);
+}
+.btn-ghost {
+  background: transparent;
+  color: #f2ede3;
+  border-color: #4a4152;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.5);
+}
+.btn-ghost:hover {
+  border-color: #e8b33c;
+  color: #e8b33c;
+}
+.btn-violet {
+  background: #6b2fa8;
+  color: #f2ede3;
+  box-shadow: 4px 4px 0 #000;
+}
+.btn-violet:hover {
+  background: #7d3cc4;
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.tabnum {
+  font-variant-numeric: tabular-nums;
+}
+
+.sfx {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
+
+/* --- cartas --- */
+.card-face {
+  background: #f2ede3;
+  color: #17141b;
+  border: 2px solid #0b0a0c;
+  position: relative;
+  overflow: hidden;
+}
+.card-face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(11, 10, 12, 0.16) 0.7px, transparent 0.9px);
+  background-size: 4px 4px;
+  pointer-events: none;
+}
+.card-back {
+  background-image: url("images/card-back.jpg");
+  background-size: cover;
+  background-position: center;
+  border: 2px solid #000;
+}
+
+.zone {
+  border: 1.5px dashed rgba(242, 237, 227, 0.28);
+  background: rgba(255, 255, 255, 0.035);
+  position: relative;
+}
+.zone:hover {
+  border-color: #e8b33c;
+  background: rgba(232, 179, 60, 0.09);
+}
+.zone-label {
+  font-family: var(--font-ui);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 8px;
+  color: rgba(242, 237, 227, 0.45);
+}
+
+/* --- scrollbars --- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #4a4152 #0b0a0c;
+}
+*::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #4a4152;
+}
+*::-webkit-scrollbar-track {
+  background: #17141b;
+}
+
+/* --- entradas duras --- */
+@keyframes cortar {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.corta {
+  animation: cortar 220ms steps(4, end) both;
+}
+@keyframes golpe {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.golpe {
+  animation: golpe 260ms steps(3, end);
+}
+@keyframes entraLog {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.entra-log {
+  animation: entraLog 160ms steps(3, end) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
