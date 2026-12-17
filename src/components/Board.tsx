@@ -289,35 +289,43 @@ export function TableroJugador({
   );
 
   const filaCentro = (
-    <div className={`grid ${COLS} gap-1`}>
-      <div />
-      <Celda z="Me" compacto={compacto} titulo="Monstruo Extra">
-        {una("Me", 0) && (
-          <CartaEnCampo f={una("Me", 0)!} compacto={compacto}
-            onContext={(e) => h.onFichaContext(una("Me", 0)!, e)}
-            onClick={() => h.onFichaClick(una("Me", 0)!)} />
-        )}
-      </Celda>
-      <div />
-      <Celda z="C" compacto={compacto} titulo="Carta Campo"
-        onClick={() => h.onZonaClick("C")}
-        onContext={(e) => h.onZonaContext("C", e)}>
-        {una("C", 0) && (
-          <CartaEnCampo f={una("C", 0)!} compacto={compacto}
-            onContext={(e) => h.onFichaContext(una("C", 0)!, e)}
-            onClick={() => h.onFichaClick(una("C", 0)!)} />
-        )}
-      </Celda>
-      <div />
-      <Celda z="Me" compacto={compacto} titulo="Monstruo Extra">
-        {una("Me", 1) && (
-          <CartaEnCampo f={una("Me", 1)!} compacto={compacto}
-            onContext={(e) => h.onFichaContext(una("Me", 1)!, e)}
-            onClick={() => h.onFichaClick(una("Me", 1)!)} />
-        )}
-      </Celda>
-      <div />
-      <div />
+    <div className="relative">
+      <div className={`grid ${COLS} gap-1`}>
+        <div />
+        <div />
+        <Celda z="Me" compacto={compacto} titulo="Monstruo Extra">
+          {una("Me", 0) && (
+            <CartaEnCampo f={una("Me", 0)!} compacto={compacto}
+              onContext={(e) => h.onFichaContext(una("Me", 0)!, e)}
+              onClick={() => h.onFichaClick(una("Me", 0)!)} />
+          )}
+        </Celda>
+        <div />
+        <div />
+        <Celda z="Me" compacto={compacto} titulo="Monstruo Extra">
+          {una("Me", 1) && (
+            <CartaEnCampo f={una("Me", 1)!} compacto={compacto}
+              onContext={(e) => h.onFichaContext(una("Me", 1)!, e)}
+              onClick={() => h.onFichaClick(una("Me", 1)!)} />
+          )}
+        </Celda>
+        <div />
+        <div />
+      </div>
+      {/* Carta Campo centrada entre las dos zonas Extra */}
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <div className="pointer-events-auto" style={{ width: "calc((100% - 1.75rem) / 8)" }}>
+          <Celda z="C" compacto={compacto} titulo="Carta Campo"
+            onClick={() => h.onZonaClick("C")}
+            onContext={(e) => h.onZonaContext("C", e)}>
+            {una("C", 0) && (
+              <CartaEnCampo f={una("C", 0)!} compacto={compacto}
+                onContext={(e) => h.onFichaContext(una("C", 0)!, e)}
+                onClick={() => h.onFichaClick(una("C", 0)!)} />
+            )}
+          </Celda>
+        </div>
+      </div>
     </div>
   );
 
