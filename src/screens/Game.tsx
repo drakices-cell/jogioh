@@ -543,7 +543,9 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   }
 
   function menuMano(idx: number): MenuItem[] {
+    const c = yo?.mano[idx];
     const items: MenuItem[] = [
+      { label: "Ver información", onClick: () => { if (c) setModal({ t: "info", card: c }); } },
       { label: "Mostrar a todos", onClick: () => mostrarCarta(idx, "todos") },
     ];
     if (cfg?.modo === "2v2") {
@@ -1058,33 +1060,34 @@ function ContenidoModal({
   }
 
   if (modal.t === "info") {
-    const f: Ficha = modal.f;
+    const f: Ficha | null = modal.f || null;
+    const card = f?.card || modal.card;
+    if (!card) return null;
     return (
       <div className="flex flex-col gap-4 md:flex-row">
         <div className="w-40 shrink-0">
-          <CardTile card={f.card} className="aspect-[3/4]" />
+          <CardTile card={card} className="aspect-[3/4]" />
           <p className="mt-2 text-center font-ui text-[11px] uppercase tracking-widest text-paper/50">
-            {f.zona} Â· {f.pos} Â· {f.cara ? "boca arriba" : "boca abajo"}
+            {f ? `${f.zona} · ${f.pos} · ${f.cara ? "boca arriba" : "boca abajo"}` : (card.cardType === "monster" ? "Monstruo" : "Hechizo/Trampa")}
           </p>
         </div>
         <div className="min-w-0 flex-1">
-          <h3 className="font-display text-3xl font-black italic text-gold">{nombre(f.card)}</h3>
+          <h3 className="font-display text-3xl font-black italic text-gold">{nombre(card)}</h3>
           <p className="font-ui text-sm uppercase tracking-wider text-paper/60">
-            {f.card.Tipo} {f.card.Subtipo ? `Â· ${f.card.Subtipo}` : ""} {f.card.Parte ? `Â· Parte ${f.card.Parte}` : ""}
+            {card.Tipo} {card.Subtipo ? `· ${card.Subtipo}` : ""} {card.Parte ? `· Parte ${card.Parte}` : ""}
           </p>
           <div className="mt-3 grid grid-cols-3 gap-2 border-y border-ink3 py-2 font-ui uppercase tabnum">
-            <span className="text-paper/50">ATQ <b className="ml-1 text-gold">{f.atk ?? "â€”"}</b></span>
-            <span className="text-paper/50">DEF <b className="ml-1 text-gold">{f.def ?? "â€”"}</b></span>
-            <span className="text-paper/50">Nivel <b className="ml-1 text-gold">{f.card["Nivel-Rango-Link"] || "â€”"}</b></span>
+            <span className="text-paper/50">ATQ <b className="ml-1 text-gold">{(f?.atk ?? (card.ATQ || "-"))}</b></span>
+            <span className="text-paper/50">DEF <b className="ml-1 text-gold">{(f?.def ?? (card.DEF || "-"))}</b></span>
+            <span className="text-paper/50">Nivel <b className="ml-1 text-gold">{card["Nivel-Rango-Link"] || "-"}</b></span>
           </div>
-          <p className="mt-3 max-h-56 overflow-y-auto text-sm leading-relaxed text-paper/90">
-            {efecto(f.card) || "Sin texto de efecto."}
+          <p className="mt-3 max-h-56 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-paper/90">
+            {efecto(card) || "Sin texto de efecto."}
           </p>
         </div>
       </div>
     );
   }
-
   if (modal.t === "ce" || modal.t === "dc" || modal.t === "ed" || modal.t === "buscar") {
     const enDeck = modal.t === "buscar";
     const lista: Card[] = enDeck
@@ -1333,4 +1336,5 @@ function ContenidoModal({
   void onLP;
   return null;
 }
+
 
