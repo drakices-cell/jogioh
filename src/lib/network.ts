@@ -10,6 +10,9 @@ import {
   remove,
   onDisconnect,
   off,
+  query,
+  orderByChild,
+  startAt,
   type DatabaseReference,
 } from "firebase/database";
 
@@ -101,8 +104,9 @@ export async function unirseASala(
       });
     });
 
-    // escuchar mensajes
-    onChildAdded(msgsRef, (snap) => {
+    // escuchar mensajes (solo los nuevos desde que entramos)
+    const msgsQuery = query(msgsRef, orderByChild("t"), startAt(Date.now()));
+    onChildAdded(msgsQuery, (snap) => {
       const val = snap.val();
       if (!val || val.from === clientId) return;
       const payload = val.payload;
