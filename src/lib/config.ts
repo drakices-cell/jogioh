@@ -16,6 +16,16 @@ export const TRYSTERO_CONFIG = {
 };
 export const TRYSTERO_ESM = "https://esm.sh/trystero@0.21.5/nostr";
 
+export const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyAQ7AIwyz_HgyBjykvcz1w4qe9pfpv_TKU",
+  authDomain: "jo-gi-oh.firebaseapp.com",
+  databaseURL: "https://jo-gi-oh-default-rtdb.firebaseio.com",
+  projectId: "jo-gi-oh",
+  storageBucket: "jo-gi-oh.firebasestorage.app",
+  messagingSenderId: "656205977288",
+  appId: "1:656205977288:web:7b6e4aecb507559d53b7fd",
+};
+
 export const ROOM_WORDS = [
   "STAR", "GOLD", "CRAZY", "KILLER", "WORLD", "OCEAN", "STONE", "STEEL",
   "SILVER", "PURPLE", "HERMIT", "TOWER", "FUEGO", "VAMPIRO", "JOJO", "HAMON",
