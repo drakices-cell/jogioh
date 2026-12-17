@@ -4,7 +4,16 @@ export const MONSTER_SHEET_URL =
 export const SPELL_SHEET_URL =
   "https://docs.google.com/spreadsheets/d/e/2PACX-1vSAoMf6YpLoNMbBQKLLguU6GszTe9AFT0Dnxnm2r9Fec7F41DBNkOlOJ2GrCC215BjpkpQa8D-TbBYG/pub?gid=1103645191&single=true&output=csv";
 
-export const TRYSTERO_CONFIG = { appId: "jogioh-beta-v1" };
+export const TRYSTERO_CONFIG = {
+  appId: "jogioh-beta-v1",
+  rtcConfig: {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:global.stun.twilio.com:3478" },
+    ],
+  },
+};
 export const TRYSTERO_ESM = "https://esm.sh/trystero@0.21.5/nostr";
 
 export const ROOM_WORDS = [
