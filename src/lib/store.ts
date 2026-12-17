@@ -113,10 +113,12 @@ export function barajar<T>(arr: T[]): T[] {
 }
 
 export function mazoAleatorio(catalogo: Card[]): Deck {
-  const legales = catalogo.filter((c) => !esExtra(c));
+  // Las cartas de Parte 0 no entran en mazos aleatorios (solo manual).
+  const base = catalogo.filter((c) => (c.Parte || "").trim() !== "0");
+  const legales = base.filter((c) => !esExtra(c));
   const monstruos = legales.filter((c) => c.cardType === "monster");
   const otros = legales.filter((c) => c.cardType !== "monster");
-  const extraPool = catalogo.filter((c) => esExtra(c));
+  const extraPool = base.filter((c) => esExtra(c));
 
   const pick = (pool: Card[], maxCopias = COPIAS_MAX) => {
     const counts = new Map<string, number>();
