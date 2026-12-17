@@ -1,11 +1,23 @@
-import { TRYSTERO_CONFIG, TRYSTERO_ESM } from "./config";
+﻿import { FIREBASE_CONFIG } from "./config";
+import { initializeApp, getApps } from "firebase/app";
+import {
+  getDatabase,
+  ref,
+  push,
+  onChildAdded,
+  onValue,
+  set,
+  remove,
+  onDisconnect,
+  off,
+  type DatabaseReference,
+} from "firebase/database";
 
 export type NetMode = "conectando" | "p2p" | "local" | "ninguna";
 
 type Handler = (msg: any) => void;
 type PeerHandler = (count: number, evt: "join" | "leave", id: string) => void;
 
-let room: any = null;
 let channel: BroadcastChannel | null = null;
 let sendFn: ((m: any) => void) | null = null;
 let onMessage: Handler | null = null;
@@ -13,10 +25,26 @@ let onPeers: PeerHandler | null = null;
 const peers = new Set<string>();
 let mode: NetMode = "ninguna";
 let sala = "";
+let clientId = "";
+let db: ReturnType<typeof getDatabase> | null = null;
+let myPresenceRef: DatabaseReference | null = null;
+let msgsRef: DatabaseReference | null = null;
+let presenceRef: DatabaseReference | null = null;
+
+function ensureDb() {
+  if (db) return db;
+  const app = getApps().length ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
+  db = getDatabase(app);
+  return db;
+}
+
+function randId() {
+  return "c_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+}
 
 export const netEstado = () => ({ mode, sala, peers: peers.size });
 
-/** Permite cambiar el receptor de mensajes sin reconectar (menú → partida). */
+/** Permite cambiar el receptor de mensajes sin reconectar (menǧ ��' partida). */
 export function setHandler(fn: Handler) {
   onMessage = fn;
 }
@@ -28,39 +56,76 @@ export async function unirseASala(
   codigo: string,
   handlers: { onMessage: Handler; onPeers: PeerHandler }
 ): Promise<NetMode> {
+  // limpiar conexión previa si la hay
+  salirDeSala();
   sala = codigo;
   onMessage = handlers.onMessage;
   onPeers = handlers.onPeers;
   mode = "conectando";
   peers.clear();
+  clientId = randId();
 
-  // 1) intento P2P real con Trystero + Nostr (sin servidor)
+  // 1) intento en línea con Firebase Realtime Database
   try {
-    const mod: any = await import(/* @vite-ignore */ TRYSTERO_ESM);
-    room = mod.joinRoom({ ...TRYSTERO_CONFIG }, codigo);
-    const [send, receive] = room.makeAction("jogioh");
-    receive((data: any) => {
-      onMessage?.(data);
+    const database = ensureDb();
+    const base = `salas/${codigo}`;
+    presenceRef = ref(database, `${base}/presencia`);
+    myPresenceRef = ref(database, `${base}/presencia/${clientId}`);
+    msgsRef = ref(database, `${base}/mensajes`);
+
+    // presencia propia + limpieza al desconectar
+    await set(myPresenceRef, { t: Date.now() });
+    try {
+      onDisconnect(myPresenceRef).remove();
+    } catch {
+      /* ignorar si no soporta */
+    }
+
+    // escuchar presencia (lista de peers)
+    onValue(presenceRef, (snap) => {
+      const val = (snap.val() || {}) as Record<string, any>;
+      const ids = new Set(Object.keys(val).filter((id) => id !== clientId));
+      // detectar nuevos
+      ids.forEach((id) => {
+        if (!peers.has(id)) {
+          peers.add(id);
+          onPeers?.(peers.size, "join", id);
+        }
+      });
+      // detectar salidas
+      [...peers].forEach((id) => {
+        if (!ids.has(id)) {
+          peers.delete(id);
+          onPeers?.(peers.size, "leave", id);
+        }
+      });
     });
-    room.onPeerJoin((id: string) => {
-      peers.add(id);
-      onPeers?.(peers.size, "join", id);
+
+    // escuchar mensajes
+    onChildAdded(msgsRef, (snap) => {
+      const val = snap.val();
+      if (!val || val.from === clientId) return;
+      const payload = val.payload;
+      if (payload) onMessage?.(payload);
     });
-    room.onPeerLeave((id: string) => {
-      peers.delete(id);
-      onPeers?.(peers.size, "leave", id);
-    });
+
     sendFn = (m: any) => {
+      if (!msgsRef) return;
       try {
-        send(m);
+        void push(msgsRef, { from: clientId, payload: m, t: Date.now() });
       } catch {
         /* ignorar */
       }
     };
+
     mode = "p2p";
     return mode;
   } catch {
-    room = null;
+    // limpiar intento firebase
+    try { if (myPresenceRef) void remove(myPresenceRef); } catch { /* */ }
+    try { if (presenceRef) off(presenceRef); } catch { /* */ }
+    try { if (msgsRef) off(msgsRef); } catch { /* */ }
+    myPresenceRef = null; presenceRef = null; msgsRef = null; sendFn = null;
   }
 
   // 2) respaldo: pestañas del mismo navegador (BroadcastChannel)
@@ -87,7 +152,17 @@ export function enviar(msg: any) {
 
 export function salirDeSala() {
   try {
-    room?.leave?.();
+    if (myPresenceRef) void remove(myPresenceRef);
+  } catch {
+    /* ignorar */
+  }
+  try {
+    if (presenceRef) off(presenceRef);
+  } catch {
+    /* ignorar */
+  }
+  try {
+    if (msgsRef) off(msgsRef);
   } catch {
     /* ignorar */
   }
@@ -96,7 +171,9 @@ export function salirDeSala() {
   } catch {
     /* ignorar */
   }
-  room = null;
+  myPresenceRef = null;
+  presenceRef = null;
+  msgsRef = null;
   channel = null;
   sendFn = null;
   peers.clear();
