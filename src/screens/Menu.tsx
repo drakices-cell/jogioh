@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { Btn, Marca, Modal, Rotulo } from "../components/ui";
 import { useCards } from "../lib/cards";
 import { codigoAleatorio, enviar, netEstado, salirDeSala, unirseASala } from "../lib/network";
@@ -39,7 +39,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
     }
     setNombre(nombreJug.trim());
     if (!mazo) {
-      setError("No tienes un mazo seleccionado — ve al Constructor de Mazos.");
+      setError("No tienes un mazo seleccionado â€” ve al Constructor de Mazos.");
       return false;
     }
     return true;
@@ -96,7 +96,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
       .catch(() => setRed("ninguna"));
   }
 
-  // el creador reparte automáticamente a los recién llegados al Equipo 1
+  // el creador reparte automÃ¡ticamente a los reciÃ©n llegados al Equipo 1
   useEffect(() => {
     if (!esCreador || jugadores.length < 2) return;
     setEquipos((prev) => {
@@ -125,7 +125,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
     if (!asegurar()) return;
     const cod = codigoInput.trim().toUpperCase();
     if (!cod) {
-      setError("Pega el código de sala que te compartió tu amigo.");
+      setError("Pega el cÃ³digo de sala que te compartiÃ³ tu amigo.");
       return;
     }
     setPaso("sala");
@@ -137,7 +137,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
     const yo = nombreJug.trim();
     setSala({
       modo,
-      codigo: "PRÁCTICA",
+      codigo: "PRÃCTICA",
       nombre: yo,
       esCreador: true,
       creador: yo,
@@ -195,7 +195,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
       n: "01",
       t: "JUGAR 1 vs 1",
       s: "Duelo contra un amigo",
-      icono: "👤",
+      icono: "ðŸ‘¤",
       acc: () => {
         setModo("1v1");
         setPaso("elegir");
@@ -205,22 +205,22 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
       n: "02",
       t: "JUGAR 2 vs 2",
       s: "Duelo en equipos",
-      icono: "👥",
+      icono: "ðŸ‘¥",
       acc: () => {
         setModo("2v2");
         setPaso("elegir");
       },
     },
-    { n: "03", t: "CONSTRUCTOR DE MAZOS", s: "Arma tu mazo", icono: "🃏", acc: () => ir("#/deckbuilder") },
-    { n: "04", t: "VER TODAS LAS CARTAS", s: "Colección completa", icono: "📖", acc: () => ir("#/cartas") },
+    { n: "03", t: "CONSTRUCTOR DE MAZOS", s: "Arma tu mazo", icono: "ðŸƒ", acc: () => ir("#/deckbuilder") },
+    { n: "04", t: "VER TODAS LAS CARTAS", s: "ColecciÃ³n completa", icono: "ðŸ“–", acc: () => ir("#/cartas") },
     ...(verAdmin
-      ? [{ n: "05", t: "ADMIN", s: "Panel oculto", icono: "⚙️", acc: () => ir("#/admin") }]
+      ? [{ n: "05", t: "ADMIN", s: "Panel oculto", icono: "âš™ï¸", acc: () => ir("#/admin") }]
       : []),
   ];
 
   return (
     <div className="min-h-screen">
-      {/* ---------- viñeta principal + índice ---------- */}
+      {/* ---------- viÃ±eta principal + Ã­ndice ---------- */}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,430px)_minmax(0,1fr)]">
         <section className="relative overflow-hidden border-2 border-black shadow-[8px_8px_0_#2A0F4A] corta">
           <img
@@ -245,27 +245,27 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
               JoJo&apos;s Bizarre Card Game
             </p>
             <p className="mt-1 font-ui text-xs uppercase tracking-[0.3em] text-paper/60">
-              BETA · simulador de mesa manual
+              BETA Â· simulador de mesa manual
             </p>
             <div className="mt-4 border-t-2 border-gold/40 pt-3">
-              <Rotulo className="text-paper/60">¿Cuál es tu nombre, aventurero?</Rotulo>
+              <Rotulo className="text-paper/60">Â¿CuÃ¡l es tu nombre, aventurero?</Rotulo>
               <input
                 value={nombreJug}
                 onChange={(e) => {
                   setNombreJug(e.target.value);
                   setNombre(e.target.value);
                 }}
-                placeholder="Escribe aquí…"
+                placeholder="Escribe aquÃ­â€¦"
                 className="mt-1 w-full border-2 border-ink3 bg-ink/90 px-3 py-2 font-ui text-lg uppercase tracking-wider text-paper outline-none focus:border-gold"
               />
               <p className="mt-1 font-ui text-[10px] uppercase tracking-widest text-paper/40">
                 {status === "ok"
                   ? `${total} cartas cargadas desde Google Sheets`
                   : status === "cache"
-                    ? `${total} cartas desde la caché local`
+                    ? `${total} cartas desde la cachÃ© local`
                     : status === "cargando"
-                      ? "Cargando cartas…"
-                      : "Sin conexión y sin caché"}
+                      ? "Cargando cartasâ€¦"
+                      : "Sin conexiÃ³n y sin cachÃ©"}
               </p>
             </div>
           </div>
@@ -299,12 +299,12 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
                 <p className="font-display text-2xl font-black italic text-gold">{mazo.nombre}</p>
               ) : (
                 <p className="font-ui text-sm uppercase tracking-wider text-tinta">
-                  Sin mazo seleccionado — ve al Constructor de Mazos
+                  Sin mazo seleccionado â€” ve al Constructor de Mazos
                 </p>
               )}
               {mazo && (
                 <p className="font-ui text-[11px] uppercase tracking-widest text-paper/45 tabnum">
-                  {mazo.principal.length} cartas · {mazo.extra.length} en Extra Deck
+                  {mazo.principal.length} cartas Â· {mazo.extra.length} en Extra Deck
                 </p>
               )}
             </div>
@@ -319,9 +319,9 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
                   setVerAdmin(next);
                   localStorage.setItem("jogioh_admin", next ? "1" : "0");
                 }}
-                title="Mostrar u ocultar la entrada de administración"
+                title="Mostrar u ocultar la entrada de administraciÃ³n"
               >
-                ⚙
+                âš™
               </Btn>
             </div>
           </div>
@@ -330,7 +330,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
             <span>
               Red:{" "}
               <b className={red === "p2p" ? "text-gold" : "text-hielo"}>
-                {red === "p2p" ? "P2P nostr" : red === "local" ? "local" : "—"}
+                {red === "p2p" ? "P2P nostr" : red === "local" ? "local" : "â€”"}
               </b>
             </span>
             <span>Efectos: solo texto, todo manual</span>
@@ -357,8 +357,8 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
             )}
             <p className="font-ui text-sm uppercase tracking-wider text-paper/70">
               {modo === "1v1"
-                ? "Necesitas un amigo con el mismo código de sala."
-                : "Necesitas 3 amigos con el mismo código de sala."}
+                ? "Necesitas un amigo con el mismo cÃ³digo de sala."
+                : "Necesitas 3 amigos con el mismo cÃ³digo de sala."}
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <button
@@ -367,7 +367,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
               >
                 <span className="font-display text-2xl font-black italic">A) Crear sala</span>
                 <p className="mt-1 font-ui text-[11px] uppercase tracking-wider opacity-70">
-                  Genera un código de 4 palabras para compartir
+                  Genera un cÃ³digo de 4 palabras para compartir
                 </p>
               </button>
               <div className="border-2 border-ink3 p-4">
@@ -385,7 +385,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
             </div>
             <div className="border-t border-ink3 pt-3">
               <Btn variante="ghost" onClick={practicar}>
-                Practicar solo (sin conexión)
+                Practicar solo (sin conexiÃ³n)
               </Btn>
             </div>
           </div>
@@ -403,12 +403,12 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
         >
           <div className="space-y-5">
             <div className="border-2 border-gold bg-gold/10 p-4 text-center">
-              <Rotulo className="text-gold">Comparte este código</Rotulo>
+              <Rotulo className="text-gold">Comparte este cÃ³digo</Rotulo>
               <p className="mt-1 break-words font-display text-3xl font-black italic tracking-wide text-gold">
                 {codigo}
               </p>
               <p className="mt-1 font-ui text-[11px] uppercase tracking-widest text-paper/50">
-                Conexión {red === "p2p" ? "P2P por Nostr" : "local entre pestañas"} · appId jogioh-beta-v1
+                Conexi�n {red === "p2p" ? "en línea (Firebase)" : "local entre pesta�as"} � sala: {codigo}
               </p>
             </div>
 
@@ -421,33 +421,33 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
                   <li key={n} className="font-ui text-lg uppercase tracking-wider text-paper">
                     <span className="mr-2 text-gold tabnum">{String(i + 1).padStart(2, "0")}</span>
                     {n}
-                    {n === nombreJug.trim() && <span className="ml-2 text-[11px] text-gold">(tú)</span>}
+                    {n === nombreJug.trim() && <span className="ml-2 text-[11px] text-gold">(tÃº)</span>}
                   </li>
                 ))}
                 {Array.from({ length: Math.max(0, requeridos - jugadores.length) }).map((_, i) => (
                   <li key={`v${i}`} className="font-ui text-lg uppercase tracking-wider text-paper/30">
                     <span className="mr-2 tabnum">{String(jugadores.length + i + 1).padStart(2, "0")}</span>
-                    esperando…
+                    esperandoâ€¦
                   </li>
                 ))}
               </ul>
               <p className="mt-3 font-ui text-[11px] uppercase tracking-widest text-paper/50">
                 {jugadores.length < requeridos
-                  ? "Esperando al otro jugador…"
+                  ? "Esperando al otro jugadorâ€¦"
                   : modo === "1v1"
-                    ? "¡Ambos listos!"
-                    : "¡4 jugadores! Reparte los equipos."}
+                    ? "Â¡Ambos listos!"
+                    : "Â¡4 jugadores! Reparte los equipos."}
               </p>
             </div>
 
             {modo === "1v1" && jugadores.length >= requeridos && esCreador && (
               <Btn onClick={iniciarPartida} className="w-full">
-                ¡Comenzar partida!
+                Â¡Comenzar partida!
               </Btn>
             )}
             {modo === "1v1" && jugadores.length >= requeridos && !esCreador && (
               <p className="font-ui uppercase tracking-widest text-gold">
-                Esperando que {codigo} inicie la partida…
+                Esperando que {codigo} inicie la partidaâ€¦
               </p>
             )}
             {modo === "2v2" && jugadores.length >= requeridos && (
@@ -469,8 +469,8 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
           <div className="space-y-4">
             <p className="font-ui text-sm uppercase tracking-wider text-paper/70">
               {esCreador
-                ? "Mueve a cada jugador con las flechas. Los demás ven los cambios en tiempo real."
-                : "El creador de la sala está repartiendo los equipos."}
+                ? "Mueve a cada jugador con las flechas. Los demÃ¡s ven los cambios en tiempo real."
+                : "El creador de la sala estÃ¡ repartiendo los equipos."}
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               {([1, 2] as const).map((e) => (
@@ -495,7 +495,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
                         {esCreador && (
                           <div className="flex gap-1">
                             <Btn variante="ghost" onClick={() => mover(n, e === 1 ? 2 : 1)}>
-                              ← →
+                              â† â†’
                             </Btn>
                           </div>
                         )}
@@ -513,11 +513,11 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
             <div className="flex flex-wrap gap-2">
               {esCreador ? (
                 <Btn onClick={iniciarPartida} className="flex-1">
-                  ¡Comenzar partida!
+                  Â¡Comenzar partida!
                 </Btn>
               ) : (
                 <p className="font-ui uppercase tracking-widest text-gold">
-                  Esperando a que el creador comience…
+                  Esperando a que el creador comienceâ€¦
                 </p>
               )}
               <Btn variante="ghost" onClick={() => setPaso("sala")}>
@@ -526,7 +526,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
             </div>
             {jugadores.length < 4 && (
               <p className="font-ui text-[11px] uppercase tracking-widest text-tinta">
-                Aún faltan jugadores en la sala.
+                AÃºn faltan jugadores en la sala.
               </p>
             )}
           </div>
@@ -540,3 +540,4 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
     </div>
   );
 }
+
