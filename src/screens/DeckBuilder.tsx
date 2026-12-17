@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+﻿import { useMemo, useState } from "react";
 import { BarraFiltros, aplicarFiltros, FILTROS_INICIALES, Filtros } from "../components/Filters";
-import { Btn, CardTile, Modal, Rotulo } from "../components/ui";
-import { Card, atq, esBaneada, esExtra, nombre, useCards } from "../lib/cards";
+import { Btn, CardTile, ContextMenu, Modal, Rotulo, type MenuItem } from "../components/ui";
+import { Card, atq, def, efecto, efectoPendulo, esBaneada, esExtra, esMonstruo, esPendulo, nivel, nombre, useCards } from "../lib/cards";
 import {
   COPIAS_MAX,
   EXTRA_MAX,
@@ -41,6 +41,8 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
   const [modal, setModal] = useState<"guardar" | "exportar" | "importar" | null>(null);
   const [textoImport, setTextoImport] = useState("");
   const [pendiente, setPendiente] = useState<ReturnType<typeof importarMazo> | null>(null);
+  const [detalle, setDetalle] = useState<Card | null>(null);
+  const [menuColeccion, setMenuColeccion] = useState<{ card: Card; x: number; y: number } | null>(null);
 
   const lista = useMemo(
     () => aplicarFiltros(catalogo, f, favoritas),
@@ -61,7 +63,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
     const enExtra = esExtra(c);
     const arr = enExtra ? extra : principal;
     if (arr.filter((x) => x === n).length >= COPIAS_MAX) {
-      mostrar(`Máximo ${COPIAS_MAX} copias de "${n}".`, "error");
+      mostrar(`MÃ¡ximo ${COPIAS_MAX} copias de "${n}".`, "error");
       return;
     }
     if (enExtra) {
@@ -90,7 +92,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
   function guardar() {
     const nombreMazo = mazoNombre.trim() || `Mazo ${decks.length + 1}`;
     if (decks.length >= MAZOS_GUARDADOS_MAX && !decks.some((d) => d.nombre === nombreMazo)) {
-      mostrar(`Máximo ${MAZOS_GUARDADOS_MAX} mazos guardados. Elimina uno.`, "error");
+      mostrar(`MÃ¡ximo ${MAZOS_GUARDADOS_MAX} mazos guardados. Elimina uno.`, "error");
       return;
     }
     const nuevo: Deck = {
@@ -145,7 +147,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
     setModal(null);
     mostrar(
       r.avisos.length
-        ? `Mazo importado con ${r.avisos.length} aviso(s). Revísalo antes de guardar.`
+        ? `Mazo importado con ${r.avisos.length} aviso(s). RevÃ­salo antes de guardar.`
         : "Mazo importado. Listo para editar.",
       r.avisos.length ? "error" : "info"
     );
@@ -178,26 +180,25 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                 Constructor de mazos
               </h1>
               <p className="mt-1 font-ui text-xs uppercase tracking-[0.2em] text-gold tabnum">
-                Mazo principal {principal.length}/{MAZO_MAX} · Extra {extra.length}/{EXTRA_MAX} · mínimo {MAZO_MIN}
+                Mazo principal {principal.length}/{MAZO_MAX} Â· Extra {extra.length}/{EXTRA_MAX} Â· mÃ­nimo {MAZO_MIN}
               </p>
             </div>
             <Btn variante="ghost" onClick={volver}>
-              ← Volver al menú
+              â† Volver al menÃº
             </Btn>
           </div>
         </div>
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
-        {/* -------- colección -------- */}
+        {/* -------- colecciÃ³n -------- */}
         <section className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center gap-3 border-2 border-ink3 bg-ink2 px-3 py-2">
             <span className="font-ui text-[11px] uppercase tracking-widest text-gold">
-              Colección · {lista.length} visibles
+              ColecciÃ³n Â· {lista.length} visibles
             </span>
             <span className="font-ui text-[11px] uppercase tracking-widest text-paper/40">
-              Click = agregar al mazo (según su tipo)
-            </span>
+              Click izq: ver carta · Click der: agregar/quitar del mazo</span>
             {baneadas.length > 0 && (
               <span className="font-ui text-[11px] uppercase tracking-widest text-tinta">
                 {baneadas.length} carta(s) baneada(s) ocultas
@@ -209,31 +210,50 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
 
           {status === "error" && catalogo.length === 0 ? (
             <div className="panel px-6 py-14 text-center">
-              <p className="font-display text-3xl font-black italic text-tinta">¡SIN CARTAS!</p>
+              <p className="font-display text-3xl font-black italic text-tinta">Â¡SIN CARTAS!</p>
               <p className="mt-2 font-ui uppercase tracking-wider text-paper/70">
-                No se pudo cargar el CSV ni hay caché local
+                No se pudo cargar el CSV ni hay cachÃ© local
               </p>
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
-              {lista.map((c) => (
-                <CardTile
-                  key={`${c.cardType}-${c.Numero}-${nombre(c)}`}
-                  card={c}
-                  onClick={() => agregar(c)}
-                  favorita={favoritas.includes(nombre(c))}
-                  onFavorita={(e) => {
-                    e.stopPropagation();
-                    const n = nombre(c);
-                    setFavoritas(
-                      favoritas.includes(n)
-                        ? favoritas.filter((x) => x !== n)
-                        : [...favoritas, n]
-                    );
-                  }}
-                  className="aspect-[3/4] hover:-translate-y-1 hover:shadow-[6px_6px_0_#2A0F4A]"
-                />
-              ))}
+              {lista.map((c) => {
+                const n = nombre(c);
+                const enExtra = esExtra(c);
+                const cant = (enExtra ? cE.get(n) : cP.get(n)) || 0;
+                return (
+                  <div key={`${c.cardType}-${c.Numero}-${n}`} className="relative">
+                    <CardTile
+                      card={c}
+                      onClick={() => setDetalle(c)}
+                      onContext={(e) => {
+                        e.preventDefault();
+                        if (cant === 0) {
+                          agregar(c);
+                        } else {
+                          setMenuColeccion({ card: c, x: e.clientX, y: e.clientY });
+                        }
+                      }}
+                      favorita={favoritas.includes(n)}
+                      onFavorita={(e) => {
+                        e.stopPropagation();
+                        setFavoritas(
+                          favoritas.includes(n)
+                            ? favoritas.filter((x) => x !== n)
+                            : [...favoritas, n]
+                        );
+                      }}
+                      seleccionada={cant > 0}
+                      className="aspect-[3/4] hover:-translate-y-1 hover:shadow-[6px_6px_0_#2A0F4A]"
+                    />
+                    {cant > 0 && (
+                      <span className="absolute bottom-1 right-1 z-20 border-2 border-black bg-gold px-1.5 font-ui text-[11px] font-bold tabnum text-ink shadow-[2px_2px_0_#000]">
+                        x{cant}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
               {lista.length === 0 && (
                 <p className="col-span-full py-12 text-center font-ui uppercase tracking-widest text-paper/50">
                   Ninguna carta coincide con esos filtros
@@ -262,28 +282,25 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
             <div className="max-h-[42vh] overflow-y-auto px-2 py-2">
               {principal.length === 0 && (
                 <p className="px-2 py-6 text-center font-ui text-xs uppercase tracking-widest text-paper/40">
-                  Vacío — agrega cartas desde la colección
+                  VacÃ­o â€” agrega cartas desde la colecciÃ³n
                 </p>
               )}
-              {Array.from(cP.entries()).map(([n, cant]) => {
+                            {Array.from(cP.entries()).map(([n, cant]) => {
                 const c = idx.get(n);
                 return (
                   <div
                     key={n}
-                    onClick={() => quitar(n, false, false)}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      quitar(n, true, false);
-                    }}
-                    title="Click: quita una copia · Click derecho: quita todas"
-                    className="flex cursor-pointer items-center gap-2 border-b border-ink3/70 px-1.5 py-1.5 hover:bg-ink3/60"
+                    className="flex items-center gap-2 border-b border-ink3/70 px-1.5 py-1.5 hover:bg-ink3/60"
                   >
                     <span className="h-6 w-2 shrink-0" style={{ background: c?.cardType === "monster" ? "#9C6F1E" : "#6B2FA8" }} />
-                    <span className="min-w-0 flex-1 truncate font-ui text-[13px] uppercase tracking-wide text-paper">
+                    <button className="min-w-0 flex-1 truncate text-left font-ui text-[13px] uppercase tracking-wide text-paper hover:text-gold" onClick={() => c && setDetalle(c)} title="Ver carta">
                       {n}
-                    </span>
-                    {c && <span className="font-ui text-[11px] tabnum text-gold">{atq(c) ?? ""}</span>}
-                    <span className="font-ui text-[13px] font-bold tabnum text-paper/70">x{cant}</span>
+                    </button>
+                    <div className="flex items-center gap-1">
+                      <button className="border border-ink3 px-1.5 font-ui text-xs text-paper/80 hover:border-gold hover:text-gold" onClick={() => quitar(n, false, false)} title="Quitar una">-</button>
+                      <span className="w-6 text-center font-ui text-[13px] font-bold tabnum text-paper/80">x{cant}</span>
+                      <button className="border border-ink3 px-1.5 font-ui text-xs text-paper/80 hover:border-gold hover:text-gold" onClick={() => c && agregar(c)} title="Agregar una">+</button>
+                    </div>
                   </div>
                 );
               })}
@@ -302,26 +319,28 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
             <div className="max-h-[18vh] overflow-y-auto px-2 py-2">
               {extra.length === 0 && (
                 <p className="px-2 py-4 text-center font-ui text-xs uppercase tracking-widest text-paper/40">
-                  Vacío (0 es válido)
+                  VacÃ­o (0 es vÃ¡lido)
                 </p>
               )}
-              {Array.from(cE.entries()).map(([n, cant]) => (
-                <div
-                  key={n}
-                  onClick={() => quitar(n, false, true)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    quitar(n, true, true);
-                  }}
-                  className="flex cursor-pointer items-center gap-2 border-b border-ink3/70 px-1.5 py-1.5 hover:bg-ink3/60"
-                >
-                  <span className="h-6 w-2 shrink-0 bg-violet" />
-                  <span className="min-w-0 flex-1 truncate font-ui text-[13px] uppercase tracking-wide text-paper">
-                    {n}
-                  </span>
-                  <span className="font-ui text-[13px] font-bold tabnum text-paper/70">x{cant}</span>
-                </div>
-              ))}
+                            {Array.from(cE.entries()).map(([n, cant]) => {
+                const c = idx.get(n);
+                return (
+                  <div
+                    key={n}
+                    className="flex items-center gap-2 border-b border-ink3/70 px-1.5 py-1.5 hover:bg-ink3/60"
+                  >
+                    <span className="h-6 w-2 shrink-0 bg-violet" />
+                    <button className="min-w-0 flex-1 truncate text-left font-ui text-[13px] uppercase tracking-wide text-paper hover:text-gold" onClick={() => c && setDetalle(c)} title="Ver carta">
+                      {n}
+                    </button>
+                    <div className="flex items-center gap-1">
+                      <button className="border border-ink3 px-1.5 font-ui text-xs text-paper/80 hover:border-gold hover:text-gold" onClick={() => quitar(n, false, true)} title="Quitar una">-</button>
+                      <span className="w-6 text-center font-ui text-[13px] font-bold tabnum text-paper/80">x{cant}</span>
+                      <button className="border border-ink3 px-1.5 font-ui text-xs text-paper/80 hover:border-gold hover:text-gold" onClick={() => c && agregar(c)} title="Agregar una">+</button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             <div className="space-y-2 p-3">
@@ -329,7 +348,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                 <ul className="border-2 border-tinta/70 bg-tinta/10 p-2">
                   {validacion.errores.slice(0, 4).map((e) => (
                     <li key={e} className="font-ui text-[11px] uppercase tracking-wide text-tinta">
-                      ▲ {e}
+                      â–² {e}
                     </li>
                   ))}
                 </ul>
@@ -343,10 +362,10 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                   Mazo aleatorio
                 </Btn>
                 <Btn variante="ghost" onClick={() => setModal("exportar")}>
-                  📤 Exportar
+                  ðŸ“¤ Exportar
                 </Btn>
                 <Btn variante="ghost" onClick={() => setModal("importar")}>
-                  📥 Importar
+                  ðŸ“¥ Importar
                 </Btn>
                 <Btn
                   variante="ghost"
@@ -382,7 +401,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
         </div>
         {decks.length === 0 ? (
           <p className="panel px-4 py-8 text-center font-ui uppercase tracking-widest text-paper/50">
-            Aún no guardaste ningún mazo
+            AÃºn no guardaste ningÃºn mazo
           </p>
         ) : (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -397,7 +416,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                   )}
                 </div>
                 <p className="mt-1 font-ui text-[11px] uppercase tracking-wider text-paper/50 tabnum">
-                  Principal {d.principal.length} · Extra {d.extra.length} ·{" "}
+                  Principal {d.principal.length} Â· Extra {d.extra.length} Â·{" "}
                   {new Date(d.fecha).toLocaleDateString("es-ES")}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -410,6 +429,68 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
           </div>
         )}
       </section>
+
+      {/* -------- menú click derecho colección -------- */}
+      {menuColeccion && (() => {
+        const c = menuColeccion.card;
+        const n = nombre(c);
+        const enExtra = esExtra(c);
+        const cant = (enExtra ? cE.get(n) : cP.get(n)) || 0;
+        const items: MenuItem[] = [
+          { label: "Ver información", onClick: () => setDetalle(c) },
+          { sep: true, label: "", onClick: () => {} },
+          { label: "Agregar otra copia", onClick: () => agregar(c) },
+          { label: "Quitar una copia", onClick: () => quitar(n, false, enExtra) },
+        ];
+        return (
+          <ContextMenu
+            x={menuColeccion.x}
+            y={menuColeccion.y}
+            items={items}
+            onClose={() => setMenuColeccion(null)}
+          />
+        );
+      })()}
+
+      {/* -------- detalle de carta -------- */}
+      {detalle && (
+        <Modal titulo={nombre(detalle)} onClose={() => setDetalle(null)} ancho="max-w-2xl">
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2 font-ui text-[11px] uppercase tracking-wider text-paper/70">
+              <span className="border border-ink3 px-2 py-1">{detalle.cardType === "monster" ? "Monstruo" : "Hechizo/Trampa"}</span>
+              {detalle.Tipo && <span className="border border-ink3 px-2 py-1">{detalle.Tipo}</span>}
+              {detalle.Subtipo && <span className="border border-ink3 px-2 py-1">{detalle.Subtipo}</span>}
+              {detalle.Atributo && <span className="border border-ink3 px-2 py-1">{detalle.Atributo}</span>}
+            </div>
+            {esMonstruo(detalle) && (
+              <div className="flex flex-wrap gap-4 font-ui text-sm uppercase tracking-wider text-gold tabnum">
+                <span>Nivel/Rango/Link: {nivel(detalle) ?? "-"}</span>
+                <span>ATQ: {atq(detalle) ?? "-"}</span>
+                <span>DEF: {def(detalle) ?? "-"}</span>
+                {esPendulo(detalle) && <span>Escala: {detalle.Escala || "-"}</span>}
+              </div>
+            )}
+            {efecto(detalle) && (
+              <div>
+                <Rotulo className="text-gold">Efecto</Rotulo>
+                <p className="mt-1 whitespace-pre-wrap font-body text-sm leading-relaxed text-paper/90">{efecto(detalle)}</p>
+              </div>
+            )}
+            {esPendulo(detalle) && efectoPendulo(detalle) && (
+              <div>
+                <Rotulo className="text-gold">Efecto Péndulo</Rotulo>
+                <p className="mt-1 whitespace-pre-wrap font-body text-sm leading-relaxed text-paper/90">{efectoPendulo(detalle)}</p>
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2 pt-2">
+              <Btn onClick={() => { agregar(detalle); }}>Agregar al mazo</Btn>
+              {((esExtra(detalle) ? cE.get(nombre(detalle)) : cP.get(nombre(detalle))) || 0) > 0 && (
+                <Btn variante="ghost" onClick={() => quitar(nombre(detalle), false, esExtra(detalle))}>Quitar una copia</Btn>
+              )}
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* -------- avisos -------- */}
       {aviso && (
@@ -445,7 +526,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
       {modal === "exportar" && (
         <Modal titulo="Exportar mazo" onClose={() => setModal(null)}>
           <p className="mb-2 font-ui text-xs uppercase tracking-wider text-paper/60">
-            Copia este texto y pásaselo a tu amigo para importarlo en su constructor.
+            Copia este texto y pÃ¡saselo a tu amigo para importarlo en su constructor.
           </p>
           <textarea
             readOnly
@@ -458,7 +539,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
               onClick={() => {
                 navigator.clipboard?.writeText(exportado).then(
                   () => mostrar("Mazo copiado al portapapeles."),
-                  () => mostrar("No se pudo copiar: selecciónalo manualmente.", "error")
+                  () => mostrar("No se pudo copiar: selecciÃ³nalo manualmente.", "error")
                 );
               }}
             >
@@ -479,7 +560,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
               <textarea
                 value={textoImport}
                 onChange={(e) => setTextoImport(e.target.value)}
-                placeholder={"=== MAZO PRINCIPAL ===\nJonathan Joestar x2\nDio Brando x1\n\n=== EXTRA DECK ===\n(vacío)"}
+                placeholder={"=== MAZO PRINCIPAL ===\nJonathan Joestar x2\nDio Brando x1\n\n=== EXTRA DECK ===\n(vacÃ­o)"}
                 className="h-72 w-full resize-none border-2 border-ink3 bg-ink p-3 font-mono text-sm text-paper outline-none placeholder:text-paper/25 focus:border-gold"
               />
               <div className="mt-3 flex gap-2">
@@ -491,7 +572,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
             <div className="space-y-4">
               <div className="border-2 border-gold bg-gold/10 p-3">
                 <p className="font-ui uppercase tracking-wider text-gold">
-                  ⚠️ Las siguientes cartas no se encontraron en la base de datos:
+                  âš ï¸ Las siguientes cartas no se encontraron en la base de datos:
                 </p>
                 <ul className="mt-2 max-h-40 overflow-y-auto">
                   {pendiente.faltantes.map((n) => (
@@ -499,12 +580,12 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                   ))}
                 </ul>
                 <p className="mt-2 text-sm text-paper/70">
-                  Esto puede ocurrir si las cartas fueron renombradas o eliminadas. ¿Deseas importar el
+                  Esto puede ocurrir si las cartas fueron renombradas o eliminadas. Â¿Deseas importar el
                   mazo sin estas cartas?
                 </p>
               </div>
               <div className="flex gap-2">
-                <Btn onClick={() => ejecutarImportacion(pendiente)}>Sí, importar sin ellas</Btn>
+                <Btn onClick={() => ejecutarImportacion(pendiente)}>SÃ­, importar sin ellas</Btn>
                 <Btn variante="ghost" onClick={() => setPendiente(null)}>Cancelar</Btn>
               </div>
             </div>
@@ -514,3 +595,6 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
     </div>
   );
 }
+
+
+
