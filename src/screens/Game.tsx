@@ -9,7 +9,19 @@ import {
   TableroJugador,
 } from "../components/Board";
 import { Btn, CardTile, ContextMenu, MenuItem, Modal, Rotulo } from "../components/ui";
-import { Card, atq, def, efecto, esMonstruo, norm, nombre, useCards } from "../lib/cards";
+import {
+  Card,
+  atq,
+  def,
+  efecto,
+  efectoPendulo,
+  esMonstruo,
+  esPendulo,
+  escala,
+  norm,
+  nombre,
+  useCards,
+} from "../lib/cards";
 import { ZonaId, ZONAS } from "../lib/config";
 import { descargarLog, formatearAccion, horaAhora, LogEntry } from "../lib/log";
 import { enviar, netEstado, salirDeSala, setHandler } from "../lib/network";
@@ -286,7 +298,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   function zonaValida(c: Card, z: ZonaId): boolean {
     const t = norm(c.Tipo || "");
     if (z === "Mo" || z === "Me") return esMonstruo(c);
-    if (z === "Pe") return esMonstruo(c);
+    if (z === "Pe") return esPendulo(c);
     if (z === "C") return t.includes("campo");
     if (z === "Ma") return !esMonstruo(c) || t.includes("campo") || norm(c.Pendulo) === "si";
     return false;
@@ -355,6 +367,12 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       { carta: nombre(f.card), zona: f.zona },
       conFicha(f.uid, (x) => (x.cara = !x.cara))
     );
+  }
+
+  function activarPendulo(f: Ficha) {
+    if (f.zona !== "Pe" || !esPendulo(f.card)) return;
+    hacer("activarEfectoPendulo", { carta: nombre(f.card) }, () => {});
+    setModal({ t: "pendulo", f });
   }
 
   function cambiarPosicion(f: Ficha, pos: Posicion) {
@@ -566,6 +584,15 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         });
       }
     }
+    if (esPendulo(f.card)) {
+      items.push({
+        label: `Péndulo · escala ${escala(f.card) ?? "—"}`,
+        onClick: () => setModal({ t: "info", f, pendulo: true }),
+      });
+      if (f.cara && f.zona === "Pe") {
+        items.push({ label: "Activar efecto péndulo", onClick: () => activarPendulo(f) });
+      }
+    }
     items.push({ sep: true, label: "", onClick: () => {} });
     items.push({ label: "Regresar a la mano", onClick: () => mover({ desde: "campo", uid: f.uid }, "mano") });
     items.push({ label: "Enviar al cementerio", onClick: () => mover({ desde: "campo", uid: f.uid }, "cementerio") });
@@ -577,7 +604,10 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   function menuMano(idx: number): MenuItem[] {
     const c = yo?.mano[idx];
     const items: MenuItem[] = [
-      { label: "Ver información", onClick: () => { if (c) setModal({ t: "info", card: c }); } },
+      {
+        label: c && esPendulo(c) ? "Ver información y efecto péndulo" : "Ver información",
+        onClick: () => { if (c) setModal({ t: "info", card: c }); },
+      },
       { label: "Mostrar a todos", onClick: () => mostrarCarta(idx, "todos") },
     ];
     if (cfg?.modo === "2v2") {
@@ -1035,6 +1065,7 @@ function modalTitulo(m: any): string {
     buscar: "Buscar carta en tu deck",
     colocar: "Colocar carta",
     info: "Información de la carta",
+    pendulo: "Efecto Péndulo",
     ataque: "Declarar ataque",
     stat: "Modificar estadística",
     lp: "Modificar puntos de vida",
@@ -1078,11 +1109,23 @@ function ContenidoModal({
             <p className="font-ui text-sm uppercase tracking-wider text-paper/60">
               {c.Tipo} {c.Subtipo ? `· ${c.Subtipo}` : ""} → {(ZONAS as Record<string, string>)[modal.zona]}
             </p>
+            <p className="mt-1 font-ui text-[11px] uppercase tracking-wider text-gold">
+              {esPendulo(c)
+                ? `Péndulo: Sí · escala ${escala(c) ?? "—"} · puede ir en Zona Péndulo`
+                : "Péndulo: No"}
+            </p>
             <p className="mt-2 text-sm text-paper/70">{efecto(c).slice(0, 240)}</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {esMon ? (
+          {modal.zona === "Pe" ? (
+            <>
+              <Btn onClick={() => onColocar(modal.idx, modal.zona, "ATK", true)}>Colocar boca arriba</Btn>
+              <Btn variante="violet" onClick={() => onColocar(modal.idx, modal.zona, "ATK", false)}>
+                Colocar boca abajo
+              </Btn>
+            </>
+          ) : esMon ? (
             <>
               <Btn onClick={() => onColocar(modal.idx, modal.zona, "ATK", true)}>Colocar en ATK (vertical)</Btn>
               <Btn variante="violet" onClick={() => onColocar(modal.idx, modal.zona, "DEF", false)}>
@@ -1100,6 +1143,32 @@ function ContenidoModal({
           <Btn variante="ghost" onClick={onCerrar}>
             Cancelar
           </Btn>
+        </div>
+      </div>
+    );
+  }
+
+  if (modal.t === "pendulo") {
+    const f: Ficha = modal.f;
+    const card = f.card;
+    return (
+      <div className="space-y-4">
+        <div className="flex gap-4">
+          <div className="w-32 shrink-0">
+            <CardTile card={card} className="aspect-[3/4]" />
+          </div>
+          <div>
+            <p className="font-display text-2xl font-black italic text-gold">{nombre(card)}</p>
+            <p className="mt-1 font-ui text-sm uppercase tracking-wider text-gold">
+              Péndulo · escala {escala(card) ?? "—"} · Zona Péndulo
+            </p>
+            <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-paper/90">
+              {efectoPendulo(card) || "Sin texto de efecto péndulo en la hoja de cálculo."}
+            </p>
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <Btn onClick={onCerrar}>Cerrar</Btn>
         </div>
       </div>
     );
@@ -1127,6 +1196,18 @@ function ContenidoModal({
             <span className="text-paper/50">DEF <b className="ml-1 text-gold">{(f?.def ?? (card.DEF || "-"))}</b></span>
             <span className="text-paper/50">Nivel <b className="ml-1 text-gold">{card["Nivel-Rango-Link"] || "-"}</b></span>
           </div>
+          <p className="mt-2 font-ui text-[11px] uppercase tracking-wider text-gold">
+            Péndulo: <b>{esPendulo(card) ? "Sí" : "No"}</b>
+            {esPendulo(card) && <> · escala <b>{escala(card) ?? "—"}</b></>}
+          </p>
+          {esPendulo(card) && efectoPendulo(card) && (
+            <div className="mt-3 border-2 border-gold bg-gold/5 p-3">
+              <Rotulo className="text-gold">Efecto Péndulo</Rotulo>
+              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-paper/90">
+                {efectoPendulo(card)}
+              </p>
+            </div>
+          )}
           <p className="mt-3 max-h-56 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-paper/90">
             {efecto(card) || "Sin texto de efecto."}
           </p>

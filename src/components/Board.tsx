@@ -242,7 +242,13 @@ export function TableroJugador({
         titulo="Cementerio — click para abrir"
         onClick={() => h.onZonaClick("CE")}
         onContext={(e) => h.onZonaContext("CE", e)} />
-      <Celda z="Pe" compacto={compacto} titulo="Zona Péndulo">
+      <Celda
+        z="Pe"
+        compacto={compacto}
+        titulo="Zona Péndulo — solo cartas Péndulo"
+        onClick={() => h.onZonaClick("Pe")}
+        onContext={(e) => h.onZonaContext("Pe", e)}
+      >
         {una("Pe", 0) && (
           <CartaEnCampo f={una("Pe", 0)!} compacto={compacto}
             onContext={(e) => h.onFichaContext(una("Pe", 0)!, e)}
@@ -260,7 +266,13 @@ export function TableroJugador({
           )}
         </Celda>
       ))}
-      <Celda z="Pe" compacto={compacto} titulo="Zona Péndulo">
+      <Celda
+        z="Pe"
+        compacto={compacto}
+        titulo="Zona Péndulo — solo cartas Péndulo"
+        onClick={() => h.onZonaClick("Pe")}
+        onContext={(e) => h.onZonaContext("Pe", e)}
+      >
         {una("Pe", 1) && (
           <CartaEnCampo f={una("Pe", 1)!} compacto={compacto}
             onContext={(e) => h.onFichaContext(una("Pe", 1)!, e)}

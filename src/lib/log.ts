@@ -18,6 +18,7 @@ export function formatearAccion(
     barajear: `${jugador} barajeó su deck`,
     buscarCarta: `${jugador} buscó una carta específica del deck y barajeó`,
     colocarCarta: `${jugador} colocó ${d.boca === "abajo" ? "una carta boca abajo" : d.carta} en ${d.zona}`,
+    activarEfectoPendulo: `${jugador} activó el efecto péndulo de ${d.carta}`,
     voltearCarta: `${jugador} volteó ${d.carta} en ${d.zona}`,
     cambiarPosicion: `${jugador} cambió ${d.carta} a posición ${d.posicion}`,
     modificarStats: `${jugador} modificó el ${d.stat} de ${d.carta}: ${d.anterior} → ${d.nuevo}`,

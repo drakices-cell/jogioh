@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { ORDENAMIENTOS, PARTES, TIPOS } from "../lib/config";
-import { Card, esExtra, norm } from "../lib/cards";
+import { Card, esExtra, esMonstruo, norm } from "../lib/cards";
 import { Btn } from "./ui";
 
 export type Filtros = {
   q: string;
+  categoria: "todos" | "monstruo" | "magia";
   tipo: string;
   parte: string;
   pendulo: "todos" | "si" | "no";
@@ -15,6 +16,7 @@ export type Filtros = {
 
 export const FILTROS_INICIALES: Filtros = {
   q: "",
+  categoria: "todos",
   tipo: "",
   parte: "",
   pendulo: "todos",
@@ -31,6 +33,8 @@ export function aplicarFiltros(
   const q = norm(f.q);
   let out = cards.filter((c) => {
     if (q && !norm(c.Nombre).includes(q)) return false;
+    if (f.categoria === "monstruo" && !esMonstruo(c)) return false;
+    if (f.categoria === "magia" && esMonstruo(c)) return false;
     if (f.tipo) {
       const objetivo = norm(f.tipo);
       if (objetivo === "pendulo") {
@@ -150,7 +154,8 @@ export function BarraFiltros({
 }) {
   const up = (patch: Partial<Filtros>) => setF({ ...f, ...patch });
   const hayFiltro =
-    f.q || f.tipo || f.parte || f.pendulo !== "todos" || f.ubicacion !== "todos" || f.favoritas;
+    f.q || f.categoria !== "todos" || f.tipo || f.parte || f.pendulo !== "todos" ||
+    f.ubicacion !== "todos" || f.favoritas;
 
   return (
     <div className="panel mb-4 p-3">
@@ -166,6 +171,16 @@ export function BarraFiltros({
             className="border-2 border-ink3 bg-ink px-3 py-1.5 text-sm text-paper outline-none placeholder:text-paper/30 focus:border-gold"
           />
         </label>
+
+        <Select
+          etiqueta="Categoría"
+          value={f.categoria}
+          onChange={(v) => up({ categoria: v as Filtros["categoria"] })}
+        >
+          <option value="todos">Todas</option>
+          <option value="monstruo">Monstruo</option>
+          <option value="magia">Magia / Trampa</option>
+        </Select>
 
         <Select etiqueta="Tipo" value={f.tipo} onChange={(v) => up({ tipo: v })}>
           <option value="">Todos los tipos</option>
