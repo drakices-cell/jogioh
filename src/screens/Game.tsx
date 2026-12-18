@@ -152,7 +152,11 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     if (!msg || msg.pid === yoId) return;
     switch (msg.tipo) {
       case "estado": {
-        const est: Jugador = structuredClone(msg.estado);
+        const raw = msg.estado;
+        // Ignora estados incompletos (mensajes viejos o de otra versión).
+        const arrays = ["mano", "deck", "campo", "cementerio", "destierro", "extra"];
+        if (!raw || arrays.some((k) => !Array.isArray((raw as any)[k]))) break;
+        const est: Jugador = structuredClone(raw);
         if (msg.pid !== yoId && !esCompanero(msg.pid)) est.mano = OCULTA(est.mano.length);
         setP((p) => {
           if (p.jugadores[msg.pid]) p.jugadores[msg.pid] = est;

@@ -163,7 +163,7 @@ function CartaEnCampo({
 }
 
 export function TableroJugador({
-  j,
+  j: jRaw,
   lado,
   compacto = false,
   h: hBase,
@@ -179,6 +179,16 @@ export function TableroJugador({
   lpTexto: string;
   equipo?: 1 | 2 | null;
 }) {
+  // Normaliza datos incompletos para que un mensaje viejo nunca rompa el render.
+  const j: Jugador = {
+    ...(jRaw || ({} as Jugador)),
+    mano: Array.isArray(jRaw?.mano) ? jRaw.mano : [],
+    deck: Array.isArray(jRaw?.deck) ? jRaw.deck : [],
+    campo: Array.isArray(jRaw?.campo) ? jRaw.campo : [],
+    cementerio: Array.isArray(jRaw?.cementerio) ? jRaw.cementerio : [],
+    destierro: Array.isArray(jRaw?.destierro) ? jRaw.destierro : [],
+    extra: Array.isArray(jRaw?.extra) ? jRaw.extra : [],
+  };
   // En el tablero de un rival ninguna acción local tiene efecto sobre él.
   const h: Handlers =
     hBase.yoId === j.id
