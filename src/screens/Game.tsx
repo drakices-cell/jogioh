@@ -50,12 +50,13 @@ function crearPartida(catalogo: Card[]): Partida {
   const cfg = getSala()!;
   const deck = getActiveDeck();
   const jugadores: Record<string, Jugador> = {};
-  cfg.orden.forEach((id) => {
+  cfg.orden.forEach((id, i) => {
     const equipo = cfg.modo === "1v1" ? null : cfg.equipo1.includes(id) ? 1 : 2;
-    const esYo = id === cfg.nombre;
-    jugadores[id] = esYo
-      ? crearJugador(id, equipo, deck, catalogo)
-      : crearJugador(id, equipo, null, []);
+    const mazoLocal = cfg.local ? cfg.decksLocales?.[i] || null : null;
+    const mazo = cfg.local ? mazoLocal : id === cfg.nombre ? deck : null;
+    const catalogoJug = cfg.local || mazo ? catalogo : [];
+    jugadores[id] = crearJugador(id, equipo, mazo, catalogoJug);
+    if (cfg.local && cfg.nombresLocales?.[i]) jugadores[id].nombre = cfg.nombresLocales[i];
     if (cfg.modo === "1v1") jugadores[id].lp = 8000;
   });
   return {
@@ -87,7 +88,9 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   const [logMovil, setLogMovil] = useState(false);
   const [lpGolpe, setLpGolpe] = useState(0);
 
-  const yoId = cfg?.nombre || "";
+  const esLocal = !!cfg?.local;
+  // En modo local el "yo" es quien tiene el turno; el operador mueve por ambos.
+  const yoId = esLocal && partida ? partida.orden[partida.turno] : cfg?.nombre || "";
   const esCompanero = (id: string) =>
     !!cfg && cfg.modo === "2v2" &&
     ((cfg.equipo1.includes(yoId) && cfg.equipo1.includes(id)) ||
@@ -107,10 +110,15 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     setTimeout(() => setAviso(null), 3200);
   };
 
+  // El modo local no abre sala ni envía nada: todo queda en esta pantalla.
+  function emit(m: any) {
+    if (!esLocal) enviar(m);
+  }
+
   /* ---------------- init ---------------- */
   useEffect(() => {
     if (!cfg) return;
-    setHandler(onMsg);
+    if (!cfg.local) setHandler(onMsg);
     const drop = (e: Event) => {
       const d = (e as CustomEvent).detail as { zona: ZonaId; data: string; owner?: string };
       soltar(d.zona, d.data, d.owner);
@@ -118,7 +126,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     window.addEventListener("jogioh-drop", drop);
     return () => {
       window.removeEventListener("jogioh-drop", drop);
-      setHandler(() => {});
+      if (!cfg.local) setHandler(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -129,11 +137,24 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     const p = crearPartida(cards);
     ref.current = p;
     setPartida(p);
-    enviar({ tipo: "estado", pid: yoId, estado: p.jugadores[yoId] });
-    enviar({ tipo: "sistema", texto: `${yoId} entró en la sala` });
-    enviar({ tipo: "pedido" });
-    const t1 = setTimeout(() => enviar({ tipo: "pedido" }), 1600);
-    const t2 = setTimeout(() => enviar({ tipo: "pedido" }), 4200);
+    if (cfg.local) {
+      setLog((l) => [
+        ...l,
+        {
+          hora: horaAhora(),
+          jugador: "Sistema",
+          accion: "sistema",
+          datos: {},
+          texto: `Modo local: ${(cfg.nombresLocales || cfg.orden).join(" vs ")}. Comienza ${cfg.orden[0]}.`,
+          rel: "sistema",
+        },
+      ]);
+    }
+    emit({ tipo: "estado", pid: yoId, estado: p.jugadores[yoId] });
+    emit({ tipo: "sistema", texto: `${yoId} entró en la sala` });
+    emit({ tipo: "pedido" });
+    const t1 = setTimeout(() => emit({ tipo: "pedido" }), 1600);
+    const t2 = setTimeout(() => emit({ tipo: "pedido" }), 4200);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
@@ -143,6 +164,8 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
 
   /* ---------------- red ---------------- */
   function relDe(jugador: string): LogEntry["rel"] {
+    // En local el registro usa el nombre del mazo, no el id interno J1/J2.
+    if (esLocal) return jugador === ref.current?.jugadores[yoId]?.nombre ? "yo" : "rival";
     if (jugador === yoId) return "yo";
     if (esCompanero(jugador)) return "compañero";
     return "rival";
@@ -204,7 +227,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       }
       case "pedido": {
         if (ref.current && ref.current.jugadores[yoId]) {
-          enviar({ tipo: "estado", pid: yoId, estado: ref.current.jugadores[yoId] });
+          emit({ tipo: "estado", pid: yoId, estado: ref.current.jugadores[yoId] });
         }
         break;
       }
@@ -218,8 +241,8 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     const texto = formatearAccion(yo.nombre, accion, datos);
     const entrada: LogEntry = { hora: horaAhora(), jugador: yo.nombre, accion, datos, texto, rel: "yo" };
     setLog((l) => [...l, entrada]);
-    enviar({ tipo: "log", hora: entrada.hora, jugador: yo.nombre, accion, datos, texto });
-    enviar({ tipo: "estado", pid: yoId, estado: ref.current!.jugadores[yoId] });
+    emit({ tipo: "log", hora: entrada.hora, jugador: yo.nombre, accion, datos, texto });
+    emit({ tipo: "estado", pid: yoId, estado: ref.current!.jugadores[yoId] });
   }
 
   const yo = partida?.jugadores[yoId];
@@ -439,7 +462,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     const c = yo.mano[idx];
     const destino = para === "todos" ? "todos" : "tu compañero";
     hacer("mostrarCarta", { carta: nombre(c), receptor: destino }, () => {});
-    enviar({
+    emit({
       tipo: "mostrar",
       de: yoId,
       carta: nombre(c),
@@ -465,7 +488,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         else p.teamLP[yo.equipo as 1 | 2] = nuevo;
       }
     );
-    enviar({
+    emit({
       tipo: "lp",
       pid: yoId,
       equipo: yo.equipo,
@@ -502,7 +525,12 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       if (p.primeraRonda) p.primeraRonda = false;
     });
     void segundaVuelta;
-    enviar({ tipo: "turno", turno: n, primeraRonda: false });
+    emit({ tipo: "turno", turno: n, primeraRonda: false });
+    if (esLocal) {
+      setSel(null);
+      setModal(null);
+      setCtx(null);
+    }
   }
 
   /* ---------------- menús ---------------- */
@@ -714,8 +742,12 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       <span className="bg-gold px-2 py-1 font-ui text-[11px] font-bold uppercase tracking-widest text-ink">
         {partida.modo}
       </span>
-      <span className="font-ui text-[11px] uppercase tracking-widest text-paper/50">Sala</span>
-      <span className="font-ui text-sm uppercase tracking-[0.2em] text-gold">{cfg.codigo}</span>
+      <span className="font-ui text-[11px] uppercase tracking-widest text-paper/50">
+        {esLocal ? "Mesa local" : "Sala"}
+      </span>
+      <span className="font-ui text-sm uppercase tracking-[0.2em] text-gold">
+        {esLocal ? "2 tableros · 1 operador" : cfg.codigo}
+      </span>
       <span
         className={`border px-2 py-1 font-ui text-[11px] uppercase tracking-widest ${
           esMiTurno ? "border-gold text-gold" : "border-ink3 text-paper/60"
@@ -724,7 +756,13 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         {faseTexto}
       </span>
       <span className="font-ui text-[10px] uppercase tracking-widest text-paper/40">
-        {netEstado().mode === "p2p" ? "P2P nostr" : netEstado().mode === "local" ? "local (pestañas)" : "sin red"}
+        {esLocal
+          ? `modo local · turno ${yoId}`
+          : netEstado().mode === "p2p"
+            ? "P2P nostr"
+            : netEstado().mode === "local"
+              ? "local (pestañas)"
+              : "sin red"}
         {partida.modo === "2v2" ? ` · Equipo ${yo.equipo}` : ""}
       </span>
 
@@ -745,9 +783,11 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           variante="violet"
           onClick={() => {
             const usadas = new Set<string>();
-            yo.mano.forEach((c) => usadas.add(nombre(c)));
-            yo.campo.forEach((f) => usadas.add(nombre(f.card)));
-            yo.deck.forEach((c) => usadas.add(nombre(c)));
+            (esLocal ? Object.values(partida.jugadores) : [yo]).forEach((j) => {
+              j.mano.forEach((c) => usadas.add(nombre(c)));
+              j.campo.forEach((f) => usadas.add(nombre(f.card)));
+              j.deck.forEach((c) => usadas.add(nombre(c)));
+            });
             setUsadas([...usadas]);
             salirDeSala();
             limpiarSala();
@@ -808,7 +848,9 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       )}
       <div className="flex items-center gap-3 border-2 border-ink3 bg-ink px-3 py-2">
         <div className="shrink-0">
-          <Rotulo className="text-gold">Tu mano ({yo.mano.length})</Rotulo>
+          <Rotulo className="text-gold">
+            {esLocal ? `Mano de ${yoId} · ${yo.nombre} (${yo.mano.length})` : `Tu mano (${yo.mano.length})`}
+          </Rotulo>
           <div className="flex items-center gap-2 pt-1">
             <button
               onClick={() => setModal({ t: "lp" })}

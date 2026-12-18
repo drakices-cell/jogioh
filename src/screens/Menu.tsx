@@ -3,16 +3,20 @@ import { Btn, Marca, Modal, Rotulo } from "../components/ui";
 import { useCards } from "../lib/cards";
 import { codigoAleatorio, enviar, netEstado, salirDeSala, unirseASala } from "../lib/network";
 import { ROOM_WORDS } from "../lib/config";
-import { getActiveDeck, getNombre, setNombre } from "../lib/store";
+import { Deck, getActiveDeck, getDecks, getNombre, setNombre } from "../lib/store";
 import { setSala } from "../lib/sala";
 
 type Modo = "1v1" | "2v2";
-type Paso = "menu" | "elegir" | "sala" | "equipos";
+type Paso = "menu" | "elegir" | "sala" | "equipos" | "local";
 
 export default function Menu({ ir }: { ir: (ruta: string) => void }) {
   const { status, total } = useCards();
   const [nombreJug, setNombreJug] = useState(() => getNombre());
   const [mazo, setMazo] = useState(() => getActiveDeck());
+  const [mazoLocalA, setMazoLocalA] = useState<Deck | null>(() => getDecks()[0] || getActiveDeck());
+  const [mazoLocalB, setMazoLocalB] = useState<Deck | null>(
+    () => getDecks()[1] || getDecks()[0] || getActiveDeck()
+  );
   const [paso, setPaso] = useState<Paso>("menu");
   const [modo, setModo] = useState<Modo>("1v1");
   const [codigo, setCodigo] = useState("");
@@ -149,6 +153,29 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
     ir("#/game");
   }
 
+  function iniciarLocal() {
+    if (!mazoLocalA || !mazoLocalB) {
+      setError("Guarda al menos dos mazos en el Constructor de Mazos antes de empezar.");
+      return;
+    }
+    salirDeSala();
+    setSala({
+      modo: "1v1",
+      codigo: "LOCAL",
+      nombre: "J1",
+      esCreador: true,
+      creador: "J1",
+      orden: ["J1", "J2"],
+      equipo1: ["J1"],
+      equipo2: ["J2"],
+      practica: false,
+      local: true,
+      decksLocales: [mazoLocalA, mazoLocalB],
+      nombresLocales: [mazoLocalA.nombre, mazoLocalB.nombre],
+    });
+    ir("#/game");
+  }
+
   function iniciarPartida() {
     const yo = nombreJug.trim();
     let orden: string[];
@@ -211,10 +238,20 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
         setPaso("elegir");
       },
     },
-    { n: "03", t: "CONSTRUCTOR DE MAZOS", s: "Arma tu mazo", icono: "🃏", acc: () => ir("#/deckbuilder") },
-    { n: "04", t: "VER TODAS LAS CARTAS", s: "Colección completa", icono: "📖", acc: () => ir("#/cartas") },
+    {
+      n: "03",
+      t: "MODO LOCAL 2 TABLEROS",
+      s: "Un operador, dos jugadores, sin conexión",
+      icono: "🎲",
+      acc: () => {
+        setError(null);
+        setPaso("local");
+      },
+    },
+    { n: "04", t: "CONSTRUCTOR DE MAZOS", s: "Arma tu mazo", icono: "🃏", acc: () => ir("#/deckbuilder") },
+    { n: "05", t: "VER TODAS LAS CARTAS", s: "Colección completa", icono: "📖", acc: () => ir("#/cartas") },
     ...(verAdmin
-      ? [{ n: "05", t: "ADMIN", s: "Panel oculto", icono: "⚙️", acc: () => ir("#/admin") }]
+      ? [{ n: "06", t: "ADMIN", s: "Panel oculto", icono: "⚙️", acc: () => ir("#/admin") }]
       : []),
   ];
 
@@ -338,6 +375,68 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
           </div>
         </section>
       </div>
+
+      {/* ---------- modo local (hot-seat) ---------- */}
+      {paso === "local" && (
+        <Modal
+          titulo="Modo local · 2 tableros"
+          onClose={() => {
+            setPaso("menu");
+            setError(null);
+          }}
+          ancho="max-w-xl"
+        >
+          <div className="space-y-4">
+            {error && (
+              <p className="border-2 border-tinta bg-tinta/15 px-3 py-2 font-ui uppercase tracking-wider text-tinta">
+                {error}
+              </p>
+            )}
+            <p className="font-ui text-sm uppercase leading-relaxed tracking-wider text-paper/70">
+              Un operador mueve por los dos jugadores en esta misma pantalla. Según el turno se muestra
+              la mano de uno y la del otro queda tapada. No se usa conexión ni código de sala.
+            </p>
+            {getDecks().length < 1 && (
+              <p className="border-2 border-tinta bg-tinta/10 px-3 py-2 font-ui text-xs uppercase tracking-wider text-tinta">
+                Aún no hay mazos guardados. Ve al Constructor de Mazos y guarda dos.
+              </p>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              {([
+                ["Jugador 1", mazoLocalA, setMazoLocalA],
+                ["Jugador 2", mazoLocalB, setMazoLocalB],
+              ] as const).map(([etiqueta, seleccionado, setter]) => (
+                <label key={etiqueta} className="block border-2 border-ink3 p-3">
+                  <Rotulo className="text-gold">{etiqueta}</Rotulo>
+                  <select
+                    value={seleccionado?.nombre || ""}
+                    onChange={(e) => setter(getDecks().find((d) => d.nombre === e.target.value) || null)}
+                    className="mt-2 w-full border-2 border-ink3 bg-ink px-2 py-2 font-ui text-sm uppercase tracking-wider text-paper outline-none focus:border-gold"
+                  >
+                    <option value="">— sin mazo —</option>
+                    {getDecks().map((d) => (
+                      <option key={d.nombre} value={d.nombre}>
+                        {d.nombre} ({d.principal.length} cartas)
+                      </option>
+                    ))}
+                  </select>
+                  {seleccionado && (
+                    <p className="mt-1 font-ui text-[10px] uppercase tracking-widest text-paper/45 tabnum">
+                      {seleccionado.extra.length} en Extra Deck
+                    </p>
+                  )}
+                </label>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2 border-t border-ink3 pt-3">
+              <Btn onClick={iniciarLocal}>Comenzar partida local</Btn>
+              <Btn variante="ghost" onClick={() => ir("#/deckbuilder")}>
+                Ir al constructor
+              </Btn>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* ---------- flujo de sala ---------- */}
       {paso === "elegir" && (

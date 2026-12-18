@@ -1,3 +1,5 @@
+import type { Deck } from "./store";
+
 export type SalaConfig = {
   modo: "1v1" | "2v2";
   codigo: string;
@@ -8,6 +10,10 @@ export type SalaConfig = {
   equipo1: string[];
   equipo2: string[];
   practica: boolean;
+  /** Modo hot-seat: un operador mueve por dos jugadores en la misma pantalla. */
+  local?: boolean;
+  decksLocales?: [Deck, Deck];
+  nombresLocales?: [string, string];
 };
 
 let cfg: SalaConfig | null = null;
