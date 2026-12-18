@@ -224,8 +224,11 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           break;
         case "colocarCarta": {
           const cc = c();
-          j.mano.pop();
           const z = (datos?.zona as ZonaId) || "Mo";
+          // Evita duplicar si ya llegó un estado con esta carta.
+          const ya = j.campo.some((x) => nombre(x.card) === nombre(cc) && x.zona === z);
+          if (ya) break;
+          if (j.mano.length > 0) j.mano.pop();
           j.campo.push({
             uid: nuevoUid(),
             card: cc,
