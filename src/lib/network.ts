@@ -1,4 +1,4 @@
-﻿import { FIREBASE_CONFIG } from "./config";
+import { FIREBASE_CONFIG } from "./config";
 import { initializeApp, getApps } from "firebase/app";
 import {
   getDatabase,
@@ -47,7 +47,7 @@ function randId() {
 
 export const netEstado = () => ({ mode, sala, peers: peers.size });
 
-/** Permite cambiar el receptor de mensajes sin reconectar (menǧ ��' partida). */
+/** Permite cambiar el receptor de mensajes sin reconectar (menú → partida). */
 export function setHandler(fn: Handler) {
   onMessage = fn;
 }

@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { BarraFiltros, aplicarFiltros, FILTROS_INICIALES, Filtros } from "../components/Filters";
 import { Btn, CardTile, ContextMenu, Modal, Rotulo, type MenuItem } from "../components/ui";
 import { Card, atq, def, efecto, efectoPendulo, esBaneada, esExtra, esMonstruo, esPendulo, nivel, nombre, useCards } from "../lib/cards";
@@ -63,7 +63,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
     const enExtra = esExtra(c);
     const arr = enExtra ? extra : principal;
     if (arr.filter((x) => x === n).length >= COPIAS_MAX) {
-      mostrar(`MÃ¡ximo ${COPIAS_MAX} copias de "${n}".`, "error");
+      mostrar(`Máximo ${COPIAS_MAX} copias de "${n}".`, "error");
       return;
     }
     if (enExtra) {
@@ -92,7 +92,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
   function guardar() {
     const nombreMazo = mazoNombre.trim() || `Mazo ${decks.length + 1}`;
     if (decks.length >= MAZOS_GUARDADOS_MAX && !decks.some((d) => d.nombre === nombreMazo)) {
-      mostrar(`MÃ¡ximo ${MAZOS_GUARDADOS_MAX} mazos guardados. Elimina uno.`, "error");
+      mostrar(`Máximo ${MAZOS_GUARDADOS_MAX} mazos guardados. Elimina uno.`, "error");
       return;
     }
     const nuevo: Deck = {
@@ -147,7 +147,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
     setModal(null);
     mostrar(
       r.avisos.length
-        ? `Mazo importado con ${r.avisos.length} aviso(s). RevÃ­salo antes de guardar.`
+        ? `Mazo importado con ${r.avisos.length} aviso(s). Revísalo antes de guardar.`
         : "Mazo importado. Listo para editar.",
       r.avisos.length ? "error" : "info"
     );
@@ -180,22 +180,22 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                 Constructor de mazos
               </h1>
               <p className="mt-1 font-ui text-xs uppercase tracking-[0.2em] text-gold tabnum">
-                Mazo principal {principal.length}/{MAZO_MAX} Â· Extra {extra.length}/{EXTRA_MAX} Â· mÃ­nimo {MAZO_MIN}
+                Mazo principal {principal.length}/{MAZO_MAX} · Extra {extra.length}/{EXTRA_MAX} · mínimo {MAZO_MIN}
               </p>
             </div>
             <Btn variante="ghost" onClick={volver}>
-              â† Volver al menÃº
+              ← Volver al menú
             </Btn>
           </div>
         </div>
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
-        {/* -------- colecciÃ³n -------- */}
+        {/* -------- colección -------- */}
         <section className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center gap-3 border-2 border-ink3 bg-ink2 px-3 py-2">
             <span className="font-ui text-[11px] uppercase tracking-widest text-gold">
-              ColecciÃ³n Â· {lista.length} visibles
+              Colección · {lista.length} visibles
             </span>
             <span className="font-ui text-[11px] uppercase tracking-widest text-paper/40">
               Click izq: ver carta · Click der: agregar/quitar del mazo</span>
@@ -210,9 +210,9 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
 
           {status === "error" && catalogo.length === 0 ? (
             <div className="panel px-6 py-14 text-center">
-              <p className="font-display text-3xl font-black italic text-tinta">Â¡SIN CARTAS!</p>
+              <p className="font-display text-3xl font-black italic text-tinta">¡SIN CARTAS!</p>
               <p className="mt-2 font-ui uppercase tracking-wider text-paper/70">
-                No se pudo cargar el CSV ni hay cachÃ© local
+                No se pudo cargar el CSV ni hay caché local
               </p>
             </div>
           ) : (
@@ -282,7 +282,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
             <div className="max-h-[42vh] overflow-y-auto px-2 py-2">
               {principal.length === 0 && (
                 <p className="px-2 py-6 text-center font-ui text-xs uppercase tracking-widest text-paper/40">
-                  VacÃ­o â€” agrega cartas desde la colecciÃ³n
+                  Vacío — agrega cartas desde la colección
                 </p>
               )}
                             {Array.from(cP.entries()).map(([n, cant]) => {
@@ -319,7 +319,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
             <div className="max-h-[18vh] overflow-y-auto px-2 py-2">
               {extra.length === 0 && (
                 <p className="px-2 py-4 text-center font-ui text-xs uppercase tracking-widest text-paper/40">
-                  VacÃ­o (0 es vÃ¡lido)
+                  Vacío (0 es válido)
                 </p>
               )}
                             {Array.from(cE.entries()).map(([n, cant]) => {
@@ -348,7 +348,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                 <ul className="border-2 border-tinta/70 bg-tinta/10 p-2">
                   {validacion.errores.slice(0, 4).map((e) => (
                     <li key={e} className="font-ui text-[11px] uppercase tracking-wide text-tinta">
-                      â–² {e}
+                      ▲ {e}
                     </li>
                   ))}
                 </ul>
@@ -362,10 +362,10 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                   Mazo aleatorio
                 </Btn>
                 <Btn variante="ghost" onClick={() => setModal("exportar")}>
-                  ðŸ“¤ Exportar
+                  📤 Exportar
                 </Btn>
                 <Btn variante="ghost" onClick={() => setModal("importar")}>
-                  ðŸ“¥ Importar
+                  📥 Importar
                 </Btn>
                 <Btn
                   variante="ghost"
@@ -401,7 +401,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
         </div>
         {decks.length === 0 ? (
           <p className="panel px-4 py-8 text-center font-ui uppercase tracking-widest text-paper/50">
-            AÃºn no guardaste ningÃºn mazo
+            Aún no guardaste ningún mazo
           </p>
         ) : (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -416,7 +416,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                   )}
                 </div>
                 <p className="mt-1 font-ui text-[11px] uppercase tracking-wider text-paper/50 tabnum">
-                  Principal {d.principal.length} Â· Extra {d.extra.length} Â·{" "}
+                  Principal {d.principal.length} · Extra {d.extra.length} ·{" "}
                   {new Date(d.fecha).toLocaleDateString("es-ES")}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -526,7 +526,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
       {modal === "exportar" && (
         <Modal titulo="Exportar mazo" onClose={() => setModal(null)}>
           <p className="mb-2 font-ui text-xs uppercase tracking-wider text-paper/60">
-            Copia este texto y pÃ¡saselo a tu amigo para importarlo en su constructor.
+            Copia este texto y pásaselo a tu amigo para importarlo en su constructor.
           </p>
           <textarea
             readOnly
@@ -539,7 +539,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
               onClick={() => {
                 navigator.clipboard?.writeText(exportado).then(
                   () => mostrar("Mazo copiado al portapapeles."),
-                  () => mostrar("No se pudo copiar: selecciÃ³nalo manualmente.", "error")
+                  () => mostrar("No se pudo copiar: selecciónalo manualmente.", "error")
                 );
               }}
             >
@@ -560,7 +560,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
               <textarea
                 value={textoImport}
                 onChange={(e) => setTextoImport(e.target.value)}
-                placeholder={"=== MAZO PRINCIPAL ===\nJonathan Joestar x2\nDio Brando x1\n\n=== EXTRA DECK ===\n(vacÃ­o)"}
+                placeholder={"=== MAZO PRINCIPAL ===\nJonathan Joestar x2\nDio Brando x1\n\n=== EXTRA DECK ===\n(vacío)"}
                 className="h-72 w-full resize-none border-2 border-ink3 bg-ink p-3 font-mono text-sm text-paper outline-none placeholder:text-paper/25 focus:border-gold"
               />
               <div className="mt-3 flex gap-2">
@@ -572,7 +572,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
             <div className="space-y-4">
               <div className="border-2 border-gold bg-gold/10 p-3">
                 <p className="font-ui uppercase tracking-wider text-gold">
-                  âš ï¸ Las siguientes cartas no se encontraron en la base de datos:
+                  ⚠️ Las siguientes cartas no se encontraron en la base de datos:
                 </p>
                 <ul className="mt-2 max-h-40 overflow-y-auto">
                   {pendiente.faltantes.map((n) => (
@@ -580,12 +580,12 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                   ))}
                 </ul>
                 <p className="mt-2 text-sm text-paper/70">
-                  Esto puede ocurrir si las cartas fueron renombradas o eliminadas. Â¿Deseas importar el
+                  Esto puede ocurrir si las cartas fueron renombradas o eliminadas. ¿Deseas importar el
                   mazo sin estas cartas?
                 </p>
               </div>
               <div className="flex gap-2">
-                <Btn onClick={() => ejecutarImportacion(pendiente)}>SÃ­, importar sin ellas</Btn>
+                <Btn onClick={() => ejecutarImportacion(pendiente)}>Sí, importar sin ellas</Btn>
                 <Btn variante="ghost" onClick={() => setPendiente(null)}>Cancelar</Btn>
               </div>
             </div>
