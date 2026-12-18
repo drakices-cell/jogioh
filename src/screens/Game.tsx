@@ -89,6 +89,9 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   const cfg = getSala();
   const { cards } = useCards();
   const ref = useRef<Partida | null>(null);
+  const partidaRef = useRef<Partida | null>(null);
+  const catalogoRef = useRef<Card[]>([]);
+  const pendientesRef = useRef<any[]>([]);
   const [partida, setPartida] = useState<Partida | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [ocultas, setOcultas] = useState(0);
@@ -113,6 +116,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     const next = structuredClone(ref.current);
     fn(next);
     ref.current = next;
+    partidaRef.current = next;
     setPartida(next);
     return next;
   };
@@ -145,9 +149,19 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
 
   // crea la partida cuando ya hay catálogo cargado
   useEffect(() => {
+    catalogoRef.current = cards;
+    if (ref.current && pendientesRef.current.length) {
+      const q = [...pendientesRef.current];
+      pendientesRef.current = [];
+      q.forEach((m) => onMsg(m));
+    }
+  }, [cards]);
+
+  useEffect(() => {
     if (!cfg || ref.current || cards.length === 0) return;
     const p = crearPartida(cards);
     ref.current = p;
+    partidaRef.current = p;
     setPartida(p);
     if (cfg.local) {
       setLog((l) => [
@@ -183,8 +197,141 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     return "rival";
   }
 
+  function cartaPorNombre(n: string | undefined): Card {
+    if (!n) return { cardType: "monster", Nombre: "carta" } as Card;
+    const exact = catalogoRef.current.find((c) => nombre(c) === n);
+    if (exact) return structuredClone(exact);
+    const loose = catalogoRef.current.find((c) => norm(nombre(c)) === norm(n));
+    return structuredClone(loose || ({ cardType: "monster", Nombre: n } as Card));
+  }
+
+  function aplicarLogRemoto(pid: string, nom: string, accion: string, datos: any) {
+    setP((p) => {
+      let j = p.jugadores[pid];
+      if (!j) {
+        const equipo = p.modo === "1v1" ? null : p.equipo1.includes(pid) ? 1 : 2;
+        j = crearJugador(pid, equipo, null, []);
+        j.nombre = nom;
+        p.jugadores[pid] = j;
+        if (!p.orden.includes(pid)) p.orden.push(pid);
+      }
+      if (nom) j.nombre = nom;
+      const c = () => cartaPorNombre(datos?.carta);
+      switch (accion) {
+        case "robarCarta":
+          j.deck.shift();
+          j.mano.push({ cardType: "monster", Nombre: "carta oculta" } as Card);
+          break;
+        case "colocarCarta": {
+          const cc = c();
+          j.mano.pop();
+          const z = (datos?.zona as ZonaId) || "Mo";
+          j.campo.push({
+            uid: nuevoUid(),
+            card: cc,
+            zona: z,
+            cara: datos?.boca !== "abajo",
+            pos: (datos?.posicion as Posicion) || "ATK",
+            atk: esMonstruo(cc) ? atq(cc) : null,
+            def: esMonstruo(cc) ? def(cc) : null,
+          });
+          break;
+        }
+        case "voltearCarta": {
+          const f = j.campo.find((x) => nombre(x.card) === datos?.carta && x.zona === datos?.zona);
+          if (f) f.cara = !f.cara;
+          break;
+        }
+        case "cambiarPosicion": {
+          const f = j.campo.find((x) => nombre(x.card) === datos?.carta);
+          if (f) f.pos = datos?.posicion === "DEF" ? "DEF" : "ATK";
+          break;
+        }
+        case "modificarStats": {
+          const f = j.campo.find((x) => nombre(x.card) === datos?.carta);
+          if (f) {
+            if (datos?.stat === "ATQ") f.atk = Number(datos?.nuevo) || 0;
+            if (datos?.stat === "DEF") f.def = Number(datos?.nuevo) || 0;
+          }
+          break;
+        }
+        case "enviarCementerio": {
+          const i = j.campo.findIndex((x) => nombre(x.card) === datos?.carta);
+          if (i >= 0) j.cementerio.push(j.campo.splice(i, 1)[0].card);
+          else j.mano.pop();
+          break;
+        }
+        case "desterrar": {
+          const i = j.campo.findIndex((x) => nombre(x.card) === datos?.carta);
+          if (i >= 0) j.destierro.push(j.campo.splice(i, 1)[0].card);
+          else j.mano.pop();
+          break;
+        }
+        case "regresarMano": {
+          const i = j.campo.findIndex((x) => nombre(x.card) === datos?.carta);
+          if (i >= 0) j.mano.push(j.campo.splice(i, 1)[0].card);
+          break;
+        }
+        case "regresarCementerio": {
+          const i = j.cementerio.findIndex((x) => nombre(x) === datos?.carta);
+          const cc = i >= 0 ? j.cementerio.splice(i, 1)[0] : c();
+          if (datos?.destino === "mano") j.mano.push(cc);
+          else
+            j.campo.push({
+              uid: nuevoUid(),
+              card: cc,
+              zona: (datos?.destino as ZonaId) || "Mo",
+              cara: true,
+              pos: "ATK",
+              atk: esMonstruo(cc) ? atq(cc) : null,
+              def: esMonstruo(cc) ? def(cc) : null,
+            });
+          break;
+        }
+        case "invocarExtraDeck": {
+          const i = j.extra.findIndex((x) => nombre(x) === datos?.carta);
+          const cc = i >= 0 ? j.extra.splice(i, 1)[0] : c();
+          j.campo.push({
+            uid: nuevoUid(),
+            card: cc,
+            zona: "Me",
+            cara: true,
+            pos: "ATK",
+            atk: atq(cc),
+            def: def(cc),
+          });
+          break;
+        }
+        case "barajear":
+          break;
+        case "buscarCarta":
+          j.deck.pop();
+          j.mano.push({ cardType: "monster", Nombre: "carta oculta" } as Card);
+          break;
+        case "darCarta": {
+          const to = datos?.receptor;
+          if (to && p.jugadores[to]) {
+            const cc = j.mano.pop() || ({ cardType: "monster", Nombre: "carta oculta" } as Card);
+            p.jugadores[to].mano.push(cc);
+          }
+          break;
+        }
+        case "mostrarCarta":
+          // el mensaje "mostrar" ya revela la carta
+          break;
+        default:
+          break;
+      }
+    });
+  }
+
   function onMsg(msg: any) {
     if (!msg || msg.pid === yoId) return;
+    // Si aún no cargó el catálogo, guardamos para aplicar al cargar y poder resolver nombres.
+    if (!ref.current || catalogoRef.current.length === 0) {
+      if (msg.tipo !== "pedido") pendientesRef.current.push(msg);
+      return;
+    }
     switch (msg.tipo) {
       case "estado": {
         const raw = msg.estado;
@@ -192,9 +339,18 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         const arrays = ["mano", "deck", "campo", "cementerio", "destierro", "extra"];
         if (!raw || arrays.some((k) => !Array.isArray((raw as any)[k]))) break;
         const est: Jugador = structuredClone(raw);
-        if (msg.pid !== yoId && !esCompanero(msg.pid)) est.mano = OCULTA(est.mano.length);
+        if (msg.pid !== yoId && !esCompanero(msg.pid)) {
+          est.mano = OCULTA(est.mano.length);
+          est.deck = OCULTA(est.deck.length);
+          est.extra = OCULTA(est.extra.length);
+        }
         setP((p) => {
           if (p.jugadores[msg.pid]) p.jugadores[msg.pid] = est;
+          else {
+            // Si el jugador aún no existe en mi estado, lo agrego con lo recibido.
+            p.jugadores[msg.pid] = est;
+            if (!p.orden.includes(msg.pid)) p.orden.push(msg.pid);
+          }
         });
         break;
       }
@@ -208,6 +364,9 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           rel: relDe(msg.jugador),
         };
         setLog((l) => [...l, entrada]);
+        // Respaldo visual: si la fuente no mandó "estado" completo,
+        // reconstruimos lo visible a partir del log para no dejar el tablero vacío.
+        if (msg.pid && msg.jugador) aplicarLogRemoto(msg.pid, msg.jugador, msg.accion, msg.datos || {});
         break;
       }
       case "lp": {
