@@ -467,7 +467,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
               >
                 <span className="font-display text-2xl font-black italic">A) Crear sala</span>
                 <p className="mt-1 font-ui text-[11px] uppercase tracking-wider opacity-70">
-                  Genera un código de 4 palabras para compartir
+                  Genera un código corto de 4 caracteres para compartir
                 </p>
               </button>
               <div className="border-2 border-ink3 p-4">
@@ -476,7 +476,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
                   <input
                     value={codigoInput}
                     onChange={(e) => setCodigoInput(e.target.value.toUpperCase())}
-                    placeholder="FUEGO-VAMPIRO-JOJO-ORO"
+                    placeholder="A1B2"
                     className="min-w-0 flex-1 border-2 border-ink3 bg-ink px-2 py-1.5 font-ui text-sm tracking-wider text-paper outline-none focus:border-gold"
                   />
                   <Btn onClick={unirseSala}>Unirme</Btn>
@@ -514,8 +514,10 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
                     try {
                       await navigator.clipboard.writeText(codigo);
                       setAviso("Código copiado.");
+                      setTimeout(() => setAviso(null), 1800);
                     } catch {
                       setAviso("No se pudo copiar automáticamente.");
+                      setTimeout(() => setAviso(null), 2400);
                     }
                   }}
                 >
