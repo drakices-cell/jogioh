@@ -184,12 +184,10 @@ export function salirDeSala() {
   mode = "ninguna";
 }
 
-export function codigoAleatorio(palabras: string[]): string {
-  const pool = [...palabras];
-  const out: string[] = [];
-  for (let i = 0; i < 4; i++) {
-    const idx = Math.floor(Math.random() * pool.length);
-    out.push(pool.splice(idx, 1)[0] || palabras[i]);
-  }
-  return out.join("-");
+export function codigoAleatorio(_palabras?: string[]): string {
+  // Código corto y fácil de dictar: 4 caracteres, letras A-D y números 0-9.
+  const chars = "ABCD0123456789";
+  let out = "";
+  for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
 }

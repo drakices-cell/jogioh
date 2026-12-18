@@ -92,6 +92,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   const partidaRef = useRef<Partida | null>(null);
   const catalogoRef = useRef<Card[]>([]);
   const pendientesRef = useRef<any[]>([]);
+  const verRef = useRef<Record<string, number>>({});
   const [partida, setPartida] = useState<Partida | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [ocultas, setOcultas] = useState(0);
@@ -329,8 +330,10 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   }
 
   function onMsg(msg: any) {
-    if (!msg || msg.pid === yoId) return;
-    // Si aún no cargó el catálogo, guardamos para aplicar al cargar y poder resolver nombres.
+    if (!msg) return;
+    const pid = msg.pid || (typeof msg.jugador === "string" && msg.jugador !== "Sistema" ? msg.jugador : "");
+    if (pid && pid === yoId) return;
+    // Si aún no cargó el catálogo/partida, guardamos para aplicar al cargar.
     if (!ref.current || catalogoRef.current.length === 0) {
       if (msg.tipo !== "pedido") pendientesRef.current.push(msg);
       return;
@@ -367,9 +370,11 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           rel: relDe(msg.jugador),
         };
         setLog((l) => [...l, entrada]);
-        // Respaldo visual: si la fuente no mandó "estado" completo,
-        // reconstruimos lo visible a partir del log para no dejar el tablero vacío.
-        if (msg.pid && msg.jugador) aplicarLogRemoto(msg.pid, msg.jugador, msg.accion, msg.datos || {});
+        // Respaldo visual: si no llega/encaja el "estado", reconstruimos desde el log.
+        const actor = msg.pid || msg.jugador;
+        if (actor && msg.jugador && msg.jugador !== "Sistema") {
+          aplicarLogRemoto(actor, msg.jugador, msg.accion, msg.datos || {});
+        }
         break;
       }
       case "lp": {
@@ -415,7 +420,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     const texto = formatearAccion(yo.nombre, accion, datos);
     const entrada: LogEntry = { hora: horaAhora(), jugador: yo.nombre, accion, datos, texto, rel: "yo" };
     setLog((l) => [...l, entrada]);
-    emit({ tipo: "log", hora: entrada.hora, jugador: yo.nombre, accion, datos, texto });
+    emit({ tipo: "log", hora: entrada.hora, jugador: yo.nombre, accion, datos, texto, pid: yoId });
     emit({ tipo: "estado", pid: yoId, estado: ref.current!.jugadores[yoId] });
   }
 

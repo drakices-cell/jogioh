@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Btn, Marca, Modal, Rotulo } from "../components/ui";
 import { useCards } from "../lib/cards";
 import { codigoAleatorio, enviar, netEstado, salirDeSala, unirseASala } from "../lib/network";
-import { ROOM_WORDS } from "../lib/config";
+
 import { Deck, getActiveDeck, getDecks, getNombre, setNombre } from "../lib/store";
 import { setSala } from "../lib/sala";
 
@@ -25,6 +25,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
   const [esCreador, setEsCreador] = useState(false);
   const [equipos, setEquipos] = useState<{ 1: string[]; 2: string[] }>({ 1: [], 2: [] });
   const [error, setError] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
   const [verAdmin, setVerAdmin] = useState(() => localStorage.getItem("jogioh_admin") === "1");
   const [red, setRed] = useState(netEstado().mode);
   const jugadoresRef = useRef<string[]>([]);
@@ -117,7 +118,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
 
   function crearSala() {
     if (!asegurar()) return;
-    const cod = codigoAleatorio(ROOM_WORDS);
+    const cod = codigoAleatorio();
     const yo = nombreJug.trim();
     setModo(modo);
     setEquipos({ 1: [yo], 2: [] });
@@ -371,7 +372,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
               </b>
             </span>
             <span>Efectos: solo texto, todo manual</span>
-            <span className="ml-auto">v0.4 beta</span>
+            <span className="ml-auto">v0.5 beta</span>
           </div>
         </section>
       </div>
@@ -503,10 +504,25 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
           <div className="space-y-5">
             <div className="border-2 border-gold bg-gold/10 p-4 text-center">
               <Rotulo className="text-gold">Comparte este código</Rotulo>
-              <p className="mt-1 break-words font-display text-3xl font-black italic tracking-wide text-gold">
+              <p className="mt-1 break-words font-display text-4xl font-black italic tracking-[0.35em] text-gold">
                 {codigo}
               </p>
-              <p className="mt-1 font-ui text-[11px] uppercase tracking-widest text-paper/50">
+              <div className="mt-3 flex justify-center">
+                <Btn
+                  variante="ghost"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(codigo);
+                      setAviso("Código copiado.");
+                    } catch {
+                      setAviso("No se pudo copiar automáticamente.");
+                    }
+                  }}
+                >
+                  Copiar código
+                </Btn>
+              </div>
+              <p className="mt-2 font-ui text-[11px] uppercase tracking-widest text-paper/50">
                 Conexión {red === "p2p" ? "en línea (Firebase)" : "local entre pestañas"} · sala: {codigo}
               </p>
             </div>
@@ -631,9 +647,9 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
           </div>
         </Modal>
       )}
-      {error && paso === "menu" && (
+      {(error || aviso) && (
         <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 border-2 border-tinta bg-tinta px-5 py-3 font-ui uppercase tracking-wider text-paper shadow-[6px_6px_0_#000] corta">
-          {error}
+          {error || aviso}
         </div>
       )}
     </div>
