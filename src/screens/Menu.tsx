@@ -30,6 +30,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
   const [red, setRed] = useState(netEstado().mode);
   const jugadoresRef = useRef<string[]>([]);
   const equiposRef = useRef(equipos);
+  const esCreadorRef = useRef(false);
 
   useEffect(() => setMazo(getActiveDeck()), [paso]);
   equiposRef.current = equipos;
@@ -53,6 +54,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
   function conectar(cod: string, creador: boolean, listaInicial: string[]) {
     jugadoresRef.current = listaInicial;
     setJugadores(listaInicial);
+    esCreadorRef.current = creador;
     setEsCreador(creador);
     setCodigo(cod);
     unirseASala(cod, {
@@ -81,7 +83,10 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
           });
           ir("#/game");
         } else if (m.tipo === "equipoUpdate") {
+          equiposRef.current = m.equipos;
           setEquipos(m.equipos);
+        } else if (m.tipo === "equipoPedido" && esCreadorRef.current && m.nombre) {
+          mover(m.nombre, m.equipo === 2 ? 2 : 1);
         } else if (m.tipo === "chau") {
           const lista = jugadoresRef.current.filter((n) => n !== m.nombre);
           jugadoresRef.current = lista;
@@ -190,6 +195,12 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
     } else {
       e1 = [...equipos[1]];
       e2 = [...equipos[2]];
+      if (e1.length !== 2 || e2.length !== 2) {
+        setAviso("En 2v2 debe haber exactamente 2 jugadores por equipo.");
+        setTimeout(() => setAviso(null), 2500);
+        return;
+      }
+      // Orden alterno: E1, E2, E1, E2. Empieza el primero del Equipo 1.
       orden = [e1[0], e2[0], e1[1], e2[1]].filter(Boolean);
     }
     enviar({ tipo: "iniciar", modo, orden, equipo1: e1, equipo2: e2, creador: yo });
@@ -208,14 +219,36 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
   }
 
   function mover(jugador: string, destino: 1 | 2) {
-    if (!esCreador) return;
-    const e1 = equipos[1].filter((n) => n !== jugador);
-    const e2 = equipos[2].filter((n) => n !== jugador);
+    if (!esCreadorRef.current) return;
+    const actual = equiposRef.current;
+    const e1 = actual[1].filter((n) => n !== jugador);
+    const e2 = actual[2].filter((n) => n !== jugador);
     if (destino === 1) e1.push(jugador);
     else e2.push(jugador);
     const next = { 1: e1, 2: e2 };
+    equiposRef.current = next;
     setEquipos(next);
     enviar({ tipo: "equipoUpdate", equipos: next });
+  }
+
+  // Cualquier jugador puede pedir su equipo; el creador aplica el cambio y lo difunde.
+  function pedirEquipo(jugador: string, equipo: 1 | 2) {
+    if (esCreadorRef.current) mover(jugador, equipo);
+    else enviar({ tipo: "equipoPedido", nombre: jugador, equipo });
+  }
+
+  function equiposAlAzar() {
+    if (!esCreadorRef.current) return;
+    const lista = [...jugadoresRef.current].sort(() => Math.random() - 0.5);
+    const next = {
+      1: [lista[0], lista[2]].filter(Boolean),
+      2: [lista[1], lista[3]].filter(Boolean),
+    };
+    equiposRef.current = next;
+    setEquipos(next);
+    enviar({ tipo: "equipoUpdate", equipos: next });
+    setAviso("Equipos repartidos al azar.");
+    setTimeout(() => setAviso(null), 2000);
   }
 
   const botones = [
@@ -372,7 +405,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
               </b>
             </span>
             <span>Efectos: solo texto, todo manual</span>
-            <span className="ml-auto">v0.6 beta</span>
+            <span className="ml-auto">v0.7 beta</span>
           </div>
         </section>
       </div>
@@ -553,7 +586,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
                   ? "Esperando al otro jugador…"
                   : modo === "1v1"
                     ? "¡Ambos listos!"
-                    : "¡4 jugadores! Reparte los equipos."}
+                    : "¡4 jugadores! Elijan sus equipos."}
               </p>
             </div>
 
@@ -569,7 +602,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
             )}
             {modo === "2v2" && jugadores.length >= requeridos && (
               <Btn onClick={() => setPaso("equipos")} className="w-full">
-                Repartir equipos
+                Elegir equipos
               </Btn>
             )}
             {modo === "2v2" && jugadores.length < requeridos && (
@@ -586,8 +619,8 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
           <div className="space-y-4">
             <p className="font-ui text-sm uppercase tracking-wider text-paper/70">
               {esCreador
-                ? "Mueve a cada jugador con las flechas. Los demás ven los cambios en tiempo real."
-                : "El creador de la sala está repartiendo los equipos."}
+                ? "Cada jugador elige su equipo con E1/E2. Tú también puedes moverlos o sortearlos. Los cambios son en tiempo real."
+                : "Elige tu equipo con E1/E2. El creador también puede mover jugadores o sortearlos."}
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               {([1, 2] as const).map((e) => (
@@ -608,11 +641,25 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
                         key={n}
                         className="flex items-center justify-between border border-ink3 bg-ink px-3 py-2"
                       >
-                        <span className="font-ui uppercase tracking-wider">{n}</span>
-                        {esCreador && (
+                        <span className="font-ui uppercase tracking-wider">
+                          {n}
+                          {n === nombreJug.trim() && <span className="ml-1 text-[10px] text-gold">(tú)</span>}
+                        </span>
+                        {(esCreador || n === nombreJug.trim()) && (
                           <div className="flex gap-1">
-                            <Btn variante="ghost" onClick={() => mover(n, e === 1 ? 2 : 1)}>
-                              ← →
+                            <Btn
+                              variante={e === 1 ? "gold" : "ghost"}
+                              onClick={() => pedirEquipo(n, 1)}
+                              title="Poner en el Equipo 1"
+                            >
+                              E1
+                            </Btn>
+                            <Btn
+                              variante={e === 2 ? "gold" : "ghost"}
+                              onClick={() => pedirEquipo(n, 2)}
+                              title="Poner en el Equipo 2"
+                            >
+                              E2
                             </Btn>
                           </div>
                         )}
@@ -628,6 +675,11 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
               ))}
             </div>
             <div className="flex flex-wrap gap-2">
+              {esCreador && (
+                <Btn variante="violet" onClick={equiposAlAzar}>
+                  Equipos al azar
+                </Btn>
+              )}
               {esCreador ? (
                 <Btn onClick={iniciarPartida} className="flex-1">
                   ¡Comenzar partida!

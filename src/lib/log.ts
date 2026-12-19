@@ -15,6 +15,7 @@ export function formatearAccion(
   const d = datos || {};
   const mensajes: Record<string, string> = {
     robarCarta: `${jugador} robó una carta del deck y barajó`,
+    repartirInicial: `${jugador} tomó ${d.cantidad || 5} cartas iniciales`,
     barajear: `${jugador} barajeó su deck`,
     buscarCarta: `${jugador} buscó ${d.carta} en el deck y sacó una carta; barajó`,
     verEfectoDeck: `${jugador} miró el efecto de ${d.carta} del deck y barajó`,

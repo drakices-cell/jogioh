@@ -40,7 +40,9 @@ type Src = { desde: "campo"; uid: string } | { desde: "mano"; idx: number };
 function crearJugador(id: string, equipo: 1 | 2 | null, deck: Deck | null, catalogo: Card[]): Jugador {
   const idx = new Map<string, Card>(catalogo.map((c) => [nombre(c), c]));
   const cartas = deck ? barajar(deck.principal.map((n) => idx.get(n)).filter(Boolean) as Card[]) : [];
-  const mano = cartas.splice(0, 5);
+  // El reparto se hace al iniciar la partida, no al crear el estado: así el
+  // mensaje viaja ya con la sala formada y el rival ve la mano del otro.
+  const mano: Card[] = [];
   const extra = deck ? (deck.extra.map((n) => idx.get(n)).filter(Boolean) as Card[]) : [];
   return {
     id,
@@ -92,6 +94,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   const partidaRef = useRef<Partida | null>(null);
   const catalogoRef = useRef<Card[]>([]);
   const pendientesRef = useRef<any[]>([]);
+  const repartidoRef = useRef(false);
   const [partida, setPartida] = useState<Partida | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [ocultas, setOcultas] = useState(0);
@@ -175,6 +178,12 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     ref.current = p;
     partidaRef.current = p;
     setPartida(p);
+    // Mensajes que llegaron antes de tener la partida/catálogo listos.
+    if (pendientesRef.current.length) {
+      const q = [...pendientesRef.current];
+      pendientesRef.current = [];
+      q.forEach((m) => onMsg(m));
+    }
     if (cfg.local) {
       setLog((l) => [
         ...l,
@@ -193,9 +202,11 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     emit({ tipo: "pedido" });
     const t1 = setTimeout(() => emit({ tipo: "pedido" }), 1600);
     const t2 = setTimeout(() => emit({ tipo: "pedido" }), 4200);
+    const t3 = setTimeout(() => repartirInicial(), 700);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
+      clearTimeout(t3);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cards.length]);
@@ -315,6 +326,14 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
             atk: atq(cc),
             def: def(cc),
           });
+          break;
+        }
+        case "repartirInicial": {
+          const n = Math.max(0, Number(datos?.cantidad) || 5);
+          for (let i = 0; i < n; i++) {
+            j.deck.shift();
+            j.mano.push({ cardType: "monster", Nombre: "carta oculta" } as Card);
+          }
           break;
         }
         case "barajear":
@@ -464,8 +483,8 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       j.deck = barajar(j.deck);
     });
     if (robada) {
-      setToast({ texto: `Robaste: ${nombre(robada)}`, card: robada });
-      setTimeout(() => setToast(null), 2000);
+      setToast({ texto: "Robaste una carta del deck" });
+      setTimeout(() => setToast(null), 1800);
     }
     setSel(null);
   }
@@ -474,6 +493,29 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     hacer("barajear", {}, (p) => {
       p.jugadores[yoId].deck = barajar(p.jugadores[yoId].deck);
     });
+  }
+
+  // Reparto inicial: se hace ya dentro de la partida, no al crear el estado,
+  // para que el mensaje llegue con la sala formada y el rival vea la mano.
+  function repartirInicial() {
+    if (repartidoRef.current || !ref.current) return;
+    const ids = esLocal ? Object.keys(ref.current.jugadores) : [yoId];
+    if (!ids.some((id) => ref.current!.jugadores[id]?.deck.length)) return;
+    repartidoRef.current = true;
+    hacer("repartirInicial", { cantidad: 5 }, (p) => {
+      ids.forEach((id) => {
+        const jj = p.jugadores[id];
+        if (!jj) return;
+        for (let i = 0; i < 5; i++) {
+          const c = jj.deck.shift();
+          if (c) jj.mano.push(c);
+        }
+      });
+    });
+    setToast({
+      texto: esLocal ? "Reparto inicial: 5 cartas por jugador" : "Robaste tus 5 cartas iniciales",
+    });
+    setTimeout(() => setToast(null), 2200);
   }
 
   function buscarCarta(c: Card) {
@@ -489,8 +531,8 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     });
     setModal(null);
     if (enMazo) {
-      setToast({ texto: `Sacaste: ${nombre(c)}`, card: c });
-      setTimeout(() => setToast(null), 2000);
+      setToast({ texto: "Sacaste una carta del deck" });
+      setTimeout(() => setToast(null), 1800);
     }
   }
 
