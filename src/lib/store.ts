@@ -1,5 +1,5 @@
 import { COPIAS_MAX, EXTRA_MAX, MAZO_MAX, MAZOS_GUARDADOS_MAX, MAZO_MIN } from "./config";
-import { Card, esExtra, nombre } from "./cards";
+import { Card, esExtra, nombre, nivel, norm } from "./cards";
 
 export type Deck = {
   nombre: string;
@@ -117,73 +117,117 @@ export function mazoAleatorio(catalogo: Card[]): Deck {
   const base = catalogo.filter((c) => (c.Parte || "").trim() !== "0");
   const legales = base.filter((c) => !esExtra(c));
   const monstruos = legales.filter((c) => c.cardType === "monster");
-  const otros = legales.filter((c) => c.cardType !== "monster");
-  const extraPool = base.filter((c) => esExtra(c));
+  const magicas = legales.filter((c) => c.cardType !== "monster"); // mágicas/trampas/campo/mixtas
+  const monBajo = monstruos.filter((c) => {
+    const nv = nivel(c);
+    return nv === null || nv < 5;
+  });
+  const monAlto = monstruos.filter((c) => {
+    const nv = nivel(c);
+    return nv !== null && nv >= 5;
+  });
 
-  const pick = (pool: Card[], maxCopias = COPIAS_MAX) => {
-    const counts = new Map<string, number>();
-    const chosen: string[] = [];
-    const shuffled = barajar(pool);
-    for (const c of shuffled) {
-      const n = nombre(c);
-      const have = counts.get(n) || 0;
-      if (have >= maxCopias) continue;
-      counts.set(n, have + 1);
-      chosen.push(n);
-    }
-    return chosen;
-  };
-
-  let mons = pick(monstruos);
-  if (mons.length < 20) {
-    // relaja copias si el catálogo es pequeño
-    mons = pick(monstruos, 4);
-  }
-  let otrosSel = pick(otros);
-  if (otrosSel.length < 10) otrosSel = pick(otros, 4);
-
-  const principal: string[] = [];
   const counts = new Map<string, number>();
+  const principal: string[] = [];
+  const puede = (n: string) => (counts.get(n) || 0) < COPIAS_MAX;
   const push = (n: string) => {
-    const c = counts.get(n) || 0;
-    if (c >= COPIAS_MAX) return false;
-    counts.set(n, c + 1);
+    if (!puede(n)) return false;
+    counts.set(n, (counts.get(n) || 0) + 1);
     principal.push(n);
     return true;
   };
 
-  let guard = 0;
-  while (principal.length < 20 && mons.length && guard++ < 500) {
-    const n = mons[principal.length % mons.length];
-    if (!push(n)) break;
-  }
-  guard = 0;
-  while (principal.length < 30 && otrosSel.length && guard++ < 500) {
-    const n = otrosSel[(principal.length - 20) % otrosSel.length];
-    if (!push(n)) break;
-  }
-  guard = 0;
-  const mezcla = barajar([...mons, ...otrosSel]);
-  while (principal.length < 60 && guard++ < 2000) {
-    const n = mezcla[Math.floor(Math.random() * mezcla.length)];
-    if (!push(n)) break;
-    if (mezcla.every((n) => (counts.get(n) || 0) >= COPIAS_MAX)) break;
-  }
+  // Toma `need` cartas de un pool, priorizando sin repetir más de COPIAS_MAX.
+  const tomar = (pool: Card[], need: number) => {
+    const bag = barajar(pool);
+    let guard = 0;
+    while (need > 0 && guard++ < 5000) {
+      const disponibles = bag.filter((c) => puede(nombre(c)));
+      if (!disponibles.length) break;
+      const c = disponibles[Math.floor(Math.random() * disponibles.length)];
+      push(nombre(c));
+      need--;
+    }
+  };
+
+  // Principal (60): 2/3 monstruos (40) y 1/3 mágicas (20).
+  // De esos 40 monstruos: 2/3 < 5 estrellas (27) y 1/3 >= 5 (13).
+  const total = MAZO_MAX; // 60
+  const objetivoMons = Math.round((total * 2) / 3); // 40
+  const objetivoMag = total - objetivoMons; // 20
+  const objetivoMonAlto = Math.round(objetivoMons / 3); // 13
+  const objetivoMonBajo = objetivoMons - objetivoMonAlto; // 27
+
+  tomar(monBajo, objetivoMonBajo);
+  tomar(monAlto, objetivoMonAlto);
+  // si faltan monstruos por falta de pool, completa con cualquier monstruo
+  const monsActual = principal.filter((n) => {
+    const c = base.find((x) => nombre(x) === n);
+    return c?.cardType === "monster";
+  }).length;
+  if (monsActual < objetivoMons) tomar(monstruos, objetivoMons - monsActual);
+
+  tomar(magicas, objetivoMag);
+  // si faltan mágicas, completa con mágicas relajando repeticiones y luego con monstruos
+  if (principal.length < total) tomar(magicas, total - principal.length);
+  if (principal.length < total) tomar(monstruos, total - principal.length);
+
+  // Extra Deck (15): 3-5 Links, resto mitad Sincro y mitad XYZ; si sobra 1, Fusión.
+  const extraPool = base.filter((c) => esExtra(c));
+  const porTipo = (t: string) =>
+    extraPool.filter((c) => norm(c.Tipo || "").includes(norm(t)));
+  const links = porTipo("link");
+  const sincros = porTipo("sincro");
+  const xyz = porTipo("xyz");
+  const fusiones = porTipo("fusion");
 
   const exCounts = new Map<string, number>();
   const extra: string[] = [];
-  for (const c of barajar(extraPool)) {
-    const n = nombre(c);
-    const have = exCounts.get(n) || 0;
-    if (have >= COPIAS_MAX) continue;
-    exCounts.set(n, have + 1);
+  const puedeEx = (n: string) => (exCounts.get(n) || 0) < COPIAS_MAX;
+  const pushEx = (n: string) => {
+    if (!puedeEx(n)) return false;
+    exCounts.set(n, (exCounts.get(n) || 0) + 1);
     extra.push(n);
-    if (extra.length >= EXTRA_MAX) break;
+    return true;
+  };
+  const tomarEx = (pool: Card[], need: number) => {
+    const bag = barajar(pool);
+    let guard = 0;
+    while (need > 0 && guard++ < 3000) {
+      const disp = bag.filter((c) => puedeEx(nombre(c)));
+      if (!disp.length) break;
+      pushEx(nombre(disp[Math.floor(Math.random() * disp.length)]));
+      need--;
+    }
+  };
+
+  const linksObjetivo = 3 + Math.floor(Math.random() * 3); // 3..5
+  tomarEx(links, Math.min(linksObjetivo, EXTRA_MAX));
+
+  const restante = Math.max(0, EXTRA_MAX - extra.length);
+  const sincroN = Math.floor(restante / 2);
+  const xyzN = restante - sincroN; // la "otra mitad" (si impar, queda 1 más aquí)
+  // Si sobra un espacio impar en total, el usuario pidió preferir fusión para ese hueco.
+  // Interpretación práctica: repartir pares sincro/xyz y, si queda 1, usar fusión.
+  if (restante % 2 === 1) {
+    const pares = restante - 1;
+    tomarEx(sincros, pares / 2);
+    tomarEx(xyz, pares / 2);
+    tomarEx(fusiones, 1);
+  } else {
+    tomarEx(sincros, sincroN);
+    tomarEx(xyz, xyzN);
   }
+  // rellenos si algún tipo falta en el catálogo
+  if (extra.length < EXTRA_MAX) tomarEx(sincros, EXTRA_MAX - extra.length);
+  if (extra.length < EXTRA_MAX) tomarEx(xyz, EXTRA_MAX - extra.length);
+  if (extra.length < EXTRA_MAX) tomarEx(fusiones, EXTRA_MAX - extra.length);
+  if (extra.length < EXTRA_MAX) tomarEx(links, EXTRA_MAX - extra.length);
+  if (extra.length < EXTRA_MAX) tomarEx(extraPool, EXTRA_MAX - extra.length);
 
   return {
     nombre: `Mazo aleatorio ${new Date().toLocaleDateString("es-ES")}`,
-    principal,
+    principal: barajar(principal),
     extra,
     fecha: new Date().toISOString(),
   };
