@@ -14,9 +14,12 @@ export function formatearAccion(
 ): string {
   const d = datos || {};
   const mensajes: Record<string, string> = {
-    robarCarta: `${jugador} robó una carta del deck`,
+    robarCarta: `${jugador} robó una carta del deck y barajó`,
     barajear: `${jugador} barajeó su deck`,
-    buscarCarta: `${jugador} buscó una carta específica del deck y barajeó`,
+    buscarCarta: `${jugador} buscó ${d.carta} en el deck y sacó una carta; barajó`,
+    verEfectoDeck: `${jugador} miró el efecto de ${d.carta} del deck y barajó`,
+    guardarDeck: `${jugador} guardó ${d.carta} en su deck y barajó`,
+    guardarExtra: `${jugador} guardó ${d.carta} en su Extra Deck`,
     colocarCarta: `${jugador} colocó ${d.boca === "abajo" ? "una carta boca abajo" : d.carta} en ${d.zona}`,
     activarEfectoPendulo: `${jugador} activó el efecto péndulo de ${d.carta}`,
     voltearCarta: `${jugador} volteó ${d.carta} en ${d.zona}`,

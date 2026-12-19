@@ -92,12 +92,13 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   const partidaRef = useRef<Partida | null>(null);
   const catalogoRef = useRef<Card[]>([]);
   const pendientesRef = useRef<any[]>([]);
-  const verRef = useRef<Record<string, number>>({});
   const [partida, setPartida] = useState<Partida | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [ocultas, setOcultas] = useState(0);
   const [ctx, setCtx] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [modal, setModal] = useState<any>(null);
+  // Ficha de carta que se abre encima del modal actual (mazos, extra, cementerio…).
+  const [infoCard, setInfoCard] = useState<Card | null>(null);
   const [sel, setSel] = useState<number | null>(null);
   const [toast, setToast] = useState<{ texto: string; card?: Card } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -111,6 +112,16 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     !!cfg && cfg.modo === "2v2" &&
     ((cfg.equipo1.includes(yoId) && cfg.equipo1.includes(id)) ||
       (cfg.equipo2.includes(yoId) && cfg.equipo2.includes(id)));
+
+  // Una carta boca abajo solo la puede mirar su dueño, su compañero (2v2)
+  // o el operador en modo local. Nunca un rival.
+  const puedeVerOcultas = (id: string) => esLocal || id === yoId || esCompanero(id);
+  function puedeVerFicha(f: Ficha): boolean {
+    if (f.cara) return true;
+    if (!partida) return false;
+    const dueno = Object.values(partida.jugadores).find((j) => j.campo.some((x) => x.uid === f.uid));
+    return !dueno || puedeVerOcultas(dueno.id);
+  }
 
   const setP = (fn: (p: Partida) => void) => {
     if (!ref.current) return;
@@ -307,6 +318,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           break;
         }
         case "barajear":
+        case "verEfectoDeck":
           break;
         case "buscarCarta":
           j.deck.pop();
@@ -315,11 +327,20 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         case "darCarta": {
           const to = datos?.receptor;
           if (to && p.jugadores[to]) {
-            const cc = j.mano.pop() || ({ cardType: "monster", Nombre: "carta oculta" } as Card);
+            j.mano.pop();
+            // La carta real viaja en el registro: quien la recibe la ve con su
+            // información, en vez de quedarse con una carta oculta sin datos.
+            const cc = datos?.cartaObj || cartaPorNombre(datos?.carta);
             p.jugadores[to].mano.push(cc);
           }
           break;
         }
+        case "guardarDeck":
+          j.deck.push({ cardType: "monster", Nombre: "carta oculta" } as Card);
+          break;
+        case "guardarExtra":
+          j.extra.push({ cardType: "monster", Nombre: "carta oculta" } as Card);
+          break;
         case "mostrarCarta":
           // el mensaje "mostrar" ya revela la carta
           break;
@@ -435,11 +456,17 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       notificar("Tu deck está vacío: no puedes robar (derrota manual).");
       return;
     }
+    const robada = yo.deck[0];
     hacer("robarCarta", {}, (p) => {
       const j = p.jugadores[yoId];
       const c = j.deck.shift();
       if (c) j.mano.push(c);
+      j.deck = barajar(j.deck);
     });
+    if (robada) {
+      setToast({ texto: `Robaste: ${nombre(robada)}`, card: robada });
+      setTimeout(() => setToast(null), 2000);
+    }
     setSel(null);
   }
 
@@ -450,7 +477,8 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   }
 
   function buscarCarta(c: Card) {
-    hacer("buscarCarta", { carta: nombre(c) }, (p) => {
+    const enMazo = yo?.deck.some((x) => nombre(x) === nombre(c));
+    hacer("buscarCarta", { carta: nombre(c), cartaObj: c }, (p) => {
       const j = p.jugadores[yoId];
       const i = j.deck.findIndex((x) => nombre(x) === nombre(c));
       if (i >= 0) {
@@ -460,6 +488,18 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       j.deck = barajar(j.deck);
     });
     setModal(null);
+    if (enMazo) {
+      setToast({ texto: `Sacaste: ${nombre(c)}`, card: c });
+      setTimeout(() => setToast(null), 2000);
+    }
+  }
+
+  // Mirar el efecto de una carta del mazo no la saca, pero baraja el deck al terminar.
+  function verCartaDeck(c: Card) {
+    setInfoCard(c);
+    hacer("verEfectoDeck", { carta: nombre(c) }, (p) => {
+      p.jugadores[yoId].deck = barajar(p.jugadores[yoId].deck);
+    });
   }
 
   function zonaValida(c: Card, z: ZonaId): boolean {
@@ -560,15 +600,23 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     setModal(null);
   }
 
-  function mover(src: Src, destino: "cementerio" | "destierro" | "mano") {
+  function mover(src: Src, destino: "cementerio" | "destierro" | "mano" | "deck" | "extra") {
     if (!yo) return;
     let c: Card | null = null;
     if (src.desde === "campo") c = yo.campo.find((x) => x.uid === src.uid)?.card || null;
     else c = yo.mano[src.idx] || null;
     if (!c) return;
     const accion =
-      destino === "cementerio" ? "enviarCementerio" : destino === "destierro" ? "desterrar" : "regresarMano";
-    hacer(accion, { carta: nombre(c) }, (p) => {
+      destino === "cementerio"
+        ? "enviarCementerio"
+        : destino === "destierro"
+          ? "desterrar"
+          : destino === "mano"
+            ? "regresarMano"
+            : destino === "deck"
+              ? "guardarDeck"
+              : "guardarExtra";
+    hacer(accion, { carta: nombre(c), cartaObj: c }, (p) => {
       const j = p.jugadores[yoId];
       let cc: Card | null = null;
       if (src.desde === "campo") {
@@ -580,7 +628,11 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       if (!cc) return;
       if (destino === "cementerio") j.cementerio.push(cc);
       else if (destino === "destierro") j.destierro.push(cc);
-      else j.mano.push(cc);
+      else if (destino === "mano") j.mano.push(cc);
+      else if (destino === "deck") {
+        j.deck.push(cc);
+        j.deck = barajar(j.deck);
+      } else j.extra.push(cc);
     });
     setSel(null);
   }
@@ -634,7 +686,8 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
 
   function darCarta(idx: number, receptor: string) {
     if (!yo || !yo.mano[idx]) return;
-    hacer("darCarta", { receptor }, (p) => {
+    const c = yo.mano[idx];
+    hacer("darCarta", { receptor, carta: nombre(c), cartaObj: c }, (p) => {
       const j = p.jugadores[yoId];
       const [c] = j.mano.splice(idx, 1);
       if (c && p.jugadores[receptor]) p.jugadores[receptor].mano.push(c);
@@ -722,9 +775,9 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   function menuFicha(f: Ficha): MenuItem[] {
     const mia = f.uid && yo?.campo.some((x) => x.uid === f.uid);
     if (!mia) {
-      return f.cara
+      return puedeVerFicha(f)
         ? [{ label: "Ver información de la carta", onClick: () => setModal({ t: "info", f }) }]
-        : [{ label: "Carta boca abajo — no manipulable", onClick: () => notificar("Carta boca abajo del rival.") }];
+        : [{ label: "Carta boca abajo del rival", onClick: () => notificar("Carta boca abajo del rival.") }];
     }
     const esMon = esMonstruo(f.card);
     const items: MenuItem[] = [
@@ -764,6 +817,14 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     items.push({ label: "Regresar a la mano", onClick: () => mover({ desde: "campo", uid: f.uid }, "mano") });
     items.push({ label: "Enviar al cementerio", onClick: () => mover({ desde: "campo", uid: f.uid }, "cementerio") });
     items.push({ label: "Desterrar", onClick: () => mover({ desde: "campo", uid: f.uid }, "destierro") });
+    items.push({
+      label: "Guardar en el deck (se baraja)",
+      onClick: () => mover({ desde: "campo", uid: f.uid }, "deck"),
+    });
+    items.push({
+      label: "Guardar en el extra deck",
+      onClick: () => mover({ desde: "campo", uid: f.uid }, "extra"),
+    });
     items.push({ label: "Ver información", onClick: () => setModal({ t: "info", f }) });
     return items;
   }
@@ -789,6 +850,8 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     items.push({ sep: true, label: "", onClick: () => {} });
     items.push({ label: "Enviar al cementerio", onClick: () => mover({ desde: "mano", idx }, "cementerio") });
     items.push({ label: "Desterrar", onClick: () => mover({ desde: "mano", idx }, "destierro") });
+    items.push({ label: "Guardar en el deck (se baraja)", onClick: () => mover({ desde: "mano", idx }, "deck") });
+    items.push({ label: "Guardar en el extra deck", onClick: () => mover({ desde: "mano", idx }, "extra") });
     return items;
   }
 
@@ -865,7 +928,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           x: e.clientX,
           y: e.clientY,
           items: [
-            { label: "Buscar carta en el deck", onClick: () => setModal({ t: "buscar" }) },
+            { label: "Ver efecto / sacar carta del deck", onClick: () => setModal({ t: "buscar" }) },
             { label: "Barajear el deck", onClick: barajarDeck },
             { label: "Robar una carta", onClick: robar },
           ],
@@ -876,7 +939,13 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       e.preventDefault();
       setCtx({ x: e.clientX, y: e.clientY, items: menuFicha(f) });
     },
-    onFichaClick: (f) => setModal({ t: "info", f }),
+    onFichaClick: (f) => {
+      if (!puedeVerFicha(f)) {
+        notificar("Carta boca abajo del rival: no puedes ver su información.");
+        return;
+      }
+      setModal({ t: "info", f });
+    },
     onDrop: (z, e) => soltar(z, e.dataTransfer.getData("text/plain")),
     seleccion: sel !== null ? { origen: "mano", idx: sel } : null,
     onFichaDrop: () => {},
@@ -1152,6 +1221,27 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       </div>
     );
 
+  const propsModal = {
+    partida,
+    yo,
+    yoId,
+    esCompanero,
+    onCerrar: () => {
+      if (!infoCard) setModal(null);
+    },
+    onBuscar: buscarCarta,
+    onColocar: colocar,
+    onRegresar: regresarDelCementerio,
+    onInvocar: invocarDeExtra,
+    onDar: darCarta,
+    onStats: modificarStat,
+    onLP: modificarLP,
+    onAtaque: declararAtaque,
+    onInfo: (c: Card) => setInfoCard(c),
+    onVerDeck: verCartaDeck,
+    catalogo: cards,
+  };
+
   return (
     <div className="min-h-screen pb-6">
       {barraSuperior}
@@ -1199,24 +1289,27 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       )}
 
       {modal && (
-        <Modal titulo={modalTitulo(modal)} onClose={() => setModal(null)} ancho="max-w-3xl">
+        <Modal
+          titulo={modalTitulo(modal)}
+          onClose={() => {
+            if (!infoCard) setModal(null);
+          }}
+          ancho="max-w-3xl"
+        >
           <ContenidoModal
             key={`${modal.t}-${modal.uid || modal.idx || ""}`}
             modal={modal}
-            partida={partida}
-            yo={yo}
-            yoId={yoId}
-            esCompanero={esCompanero}
-            onCerrar={() => setModal(null)}
-            onBuscar={buscarCarta}
-            onColocar={colocar}
-            onRegresar={regresarDelCementerio}
-            onInvocar={invocarDeExtra}
-            onDar={darCarta}
-            onStats={modificarStat}
-            onLP={modificarLP}
-            onAtaque={declararAtaque}
-            catalogo={cards}
+            {...propsModal}
+          />
+        </Modal>
+      )}
+      {infoCard && (
+        <Modal titulo="Información de la carta" onClose={() => setInfoCard(null)} ancho="max-w-3xl">
+          <ContenidoModal
+            key={`info-${nombre(infoCard)}`}
+            modal={{ t: "info", card: infoCard }}
+            {...propsModal}
+            onCerrar={() => setInfoCard(null)}
           />
         </Modal>
       )}
@@ -1256,6 +1349,8 @@ function ContenidoModal({
   onStats,
   onLP,
   onAtaque,
+  onInfo,
+  onVerDeck,
   catalogo,
 }: any) {
   const [valor, setValor] = useState<string>("");
@@ -1410,7 +1505,7 @@ function ContenidoModal({
                 <CardTile
                   card={c}
                   className="aspect-[3/4] cursor-pointer"
-                  onClick={enDeck ? () => onBuscar(c) : undefined}
+                  onClick={enDeck ? () => onVerDeck(c) : () => onInfo(c)}
                 />
                 {modal.t === "ce" && (
                   <div className="flex flex-wrap gap-1">
@@ -1434,13 +1529,29 @@ function ContenidoModal({
                     </button>
                   </div>
                 )}
-                {modal.t === "ed" && (
+                {enDeck && (
                   <button
-                    onClick={() => setDestino(`inv:${i}`)}
+                    onClick={() => onBuscar(c)}
                     className="w-full border border-gold px-1 font-ui text-[10px] uppercase text-gold hover:bg-gold hover:text-ink"
                   >
-                    Invocar…
+                    Sacar a la mano
                   </button>
+                )}
+                {modal.t === "ed" && (
+                  <div className="flex flex-wrap gap-1">
+                    <button
+                      onClick={() => onInfo(c)}
+                      className="border border-ink3 px-1 font-ui text-[10px] uppercase text-paper/80 hover:border-gold hover:text-gold"
+                    >
+                      Ver info
+                    </button>
+                    <button
+                      onClick={() => setDestino(`inv:${i}`)}
+                      className="border border-gold px-1 font-ui text-[10px] uppercase text-gold hover:bg-gold hover:text-ink"
+                    >
+                      Invocar…
+                    </button>
+                  </div>
                 )}
               </div>
             ))}
@@ -1465,7 +1576,8 @@ function ContenidoModal({
         )}
         {enDeck && (
           <p className="mt-3 font-ui text-[11px] uppercase tracking-wider text-paper/50">
-            Solo tú (y tu compañero en 2v2) ves esta lista. Al elegir, el deck se baraja.
+            Click en una carta: ver su efecto y barajar el deck. «Sacar a la mano» también baraja.
+            Solo tú (y tu compañero en 2v2) ves esta lista.
           </p>
         )}
       </div>

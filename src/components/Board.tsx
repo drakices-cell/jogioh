@@ -129,7 +129,7 @@ function CartaEnCampo({
       onClick={onClick}
       draggable={draggable}
       onDragStart={onDragStart}
-      title={`${nombre(f.card)} — ${f.pos}`}
+      title={f.cara ? `${nombre(f.card)} — ${f.pos}` : "Carta boca abajo"}
       className={`absolute inset-0.5 origin-center transition-transform ${
         rotada ? "rotate-90 scale-[0.72]" : ""
       }`}
