@@ -419,17 +419,11 @@ export function Mano({
           onContextMenu={(e) => onContext(i, e)}
           onClick={() => onSeleccionar(i)}
           title={nombre(c)}
-          className={`card-face relative h-32 w-24 shrink-0 cursor-grab flex-col justify-between transition-transform duration-150 sm:h-40 sm:w-[116px] ${
+          className={`relative h-32 w-24 shrink-0 cursor-grab border-2 border-black bg-black/30 shadow-[4px_4px_0_rgba(0,0,0,.45)] transition-transform duration-150 sm:h-40 sm:w-[116px] ${
             seleccion === i ? "-translate-y-4 ring-2 ring-gold" : "hover:-translate-y-3"
           }`}
         >
-          <div className="h-2 w-full bg-violetdk" />
-          <div className="px-1.5 text-center font-ui text-[11px] font-bold uppercase leading-[1.05] text-ink line-clamp-3">
-            {nombre(c)}
-          </div>
-          <div className="px-1.5 pb-1 text-center font-ui text-[9px] uppercase tracking-wider text-ink/60">
-            {c.cardType === "monster" ? `${c.Tipo || "Monstruo"}${c.ATQ ? ` · ${c.ATQ}/${c.DEF}` : ""}` : c.Tipo || "Carta"}
-          </div>
+          <CardArt card={c} />
         </div>
       ))}
     </div>

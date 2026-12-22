@@ -1,14 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import {
-  Card,
-  atq,
-  def,
-  esExtra,
-  esMonstruo,
-  esPendulo,
-  nivel,
-  nombre,
-} from "../lib/cards";
+import { Card, nombre } from "../lib/cards";
+import { CardArt } from "./CardArt";
 
 /* ---------------- Marca (SVG original) ---------------- */
 export function Marca({ size = 40, className = "" }: { size?: number; className?: string }) {
@@ -210,16 +202,6 @@ export function Estrella({
 }
 
 /* ---------------- Ficha de carta ---------------- */
-export function colorBanda(c: Card): string {
-  if (esExtra(c)) return "#6B2FA8";
-  const t = (c.Tipo || "").toLowerCase();
-  if (t.includes("trampa")) return "#D8342B";
-  if (t.includes("mágica") || t.includes("magica") || t.includes("campo") || t.includes("mixta"))
-    return "#2A0F4A";
-  if (t.includes("requiem") || t.includes("heaven")) return "#9C6F1E";
-  return "#3B3140";
-}
-
 export function CardTile({
   card,
   onClick,
@@ -228,7 +210,6 @@ export function CardTile({
   onFavorita,
   seleccionada,
   className = "",
-  compacta = false,
 }: {
   card: Card;
   onClick?: () => void;
@@ -240,52 +221,21 @@ export function CardTile({
   compacta?: boolean;
 }) {
   const n = nombre(card);
-  const esM = esMonstruo(card);
-  const a = atq(card);
-  const d = def(card);
-  const nv = nivel(card);
   return (
     <div
       onClick={onClick}
       onContextMenu={onContext}
       title={n}
-      className={`card-face group relative select-none ${seleccionada ? "ring-2 ring-gold" : ""} ${
+      className={`group relative select-none ${seleccionada ? "ring-2 ring-gold" : ""} ${
         onClick ? "cursor-pointer" : ""
       } ${className}`}
     >
-      <div className="h-2 w-full" style={{ background: colorBanda(card) }} />
-      <div className={`relative z-10 px-1.5 py-1 ${compacta ? "pt-0.5" : ""}`}>
-        <div
-          className={`font-ui font-bold uppercase leading-[1.05] text-ink ${
-            compacta ? "text-[8px]" : "text-[11px]"
-          } line-clamp-2`}
-        >
-          {n}
-        </div>
-        {!compacta && (
-          <div className="mt-0.5 font-ui text-[9px] uppercase tracking-wider text-ink/60 line-clamp-1">
-            {esM ? (card.Subtipo || card.Tipo || "Monstruo").slice(0, 22) : (card.Tipo || "Carta").slice(0, 22)}
-          </div>
-        )}
-        {esM && (
-          <div
-            className={`mt-1 flex items-end justify-between font-ui font-bold tabnum text-ink ${
-              compacta ? "text-[8px]" : "text-[10px]"
-            }`}
-          >
-            <span>
-              {nv !== null && <b className="text-violetdk">N{nv}</b>}
-              {esPendulo(card) && <b className="ml-1 text-golddk">P</b>}
-            </span>
-            <span>
-              {a !== null ? a : "—"} / {d !== null ? d : "—"}
-            </span>
-          </div>
-        )}
+      <div className="border-2 border-black shadow-[4px_4px_0_rgba(0,0,0,.45)] bg-black/30">
+        <CardArt card={card} />
       </div>
       {onFavorita && (
-        <span className="absolute right-0.5 top-1 z-20">
-          <Estrella activa={!!favorita} onClick={onFavorita} size={13} />
+        <span className="absolute right-1 top-1 z-20 rounded bg-black/35 p-0.5">
+          <Estrella activa={!!favorita} onClick={onFavorita} size={16} />
         </span>
       )}
     </div>
