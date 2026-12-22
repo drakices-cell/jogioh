@@ -64,7 +64,8 @@ function pipImages(c: Card): string[] {
 }
 
 function subtipoImage(c: Card): string | null {
-  const s = normSub(c);
+  // En la hoja de mágicas/trampas no hay columna Subtipo: el dato está en Tipo.
+  const s = normSub(c) || normTipo(c);
   if (!s) return null;
   const map: [RegExp, string][] = [
     [/vampir/, "3_SUBTIPO_VAMPIRO.png"],
@@ -130,10 +131,13 @@ function FitText({
   singleLine = false,
   centerY = false,
   lineHeight = 1.12,
+  stroke,
+  strokeWidth = 1.2,
 }: {
   text: string; x: number; y: number; w: number; h: number; scale: number;
   font: string; color?: string; align?: "left" | "center" | "right";
   max: number; min?: number; weight?: number; singleLine?: boolean; centerY?: boolean; lineHeight?: number;
+  stroke?: string; strokeWidth?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(max * scale);
@@ -169,6 +173,8 @@ function FitText({
         fontFamily: font,
         fontSize: `${size}px`,
         fontWeight: weight,
+        WebkitTextStroke: stroke ? `${Math.max(0.5, strokeWidth * scale)}px ${stroke}` : undefined,
+        paintOrder: stroke ? "stroke fill" : undefined,
         textAlign: align,
         lineHeight,
         overflow: "hidden",
@@ -193,7 +199,16 @@ export function CardArt({ card, className = "" }: { card: Card; className?: stri
   const pips = pipImages(card);
   const subImg = subtipoImage(card);
   const name = nombre(card) || "Sin nombre";
-  const nameColor = isHeaven(card) ? "#E2DC00" : isXyz(card) ? "#FFFFFF" : "#000000";
+  const heaven = isHeaven(card);
+  const xyz = isXyz(card);
+  const GOLD = "#E2DC00";
+  const stroke = heaven ? "#FFFFFF" : undefined;
+  const textColor = heaven ? GOLD : "#000000";
+  const effectColor = heaven ? GOLD : xyz ? "#FFFFFF" : "#000000";
+  const nameColor = heaven ? GOLD : xyz ? "#FFFFFF" : "#000000";
+  const textStrokeProps = stroke
+    ? { stroke, strokeWidth: 1.4, WebkitTextStroke: `${Math.max(0.5, 1.4 * s)}px ${stroke}`, paintOrder: "stroke fill" as const }
+    : {};
 
   const atkVal = atq(card);
   const defVal = def(card);
@@ -216,28 +231,28 @@ export function CardArt({ card, className = "" }: { card: Card; className?: stri
       ))}
       {subImg && <img src={ASSET(subImg)} alt="" className="absolute inset-0 h-full w-full" draggable={false} />}
 
-      <FitText text={name} x={68} y={62} w={936} h={112} scale={s} font={nameFont} color={nameColor} max={78} min={16} weight={700} singleLine />
+      <FitText text={name} x={68} y={62} w={936} h={112} scale={s} font={nameFont} color={nameColor} max={78} min={16} weight={700} singleLine {...textStrokeProps} />
 
       {!isMonster ? (
         <>
-          <FitText text={magicLabel} x={114} y={194} w={952} h={77} scale={s} font={nameFont} color="#000" align="right" max={54} min={14} weight={700} singleLine />
-          <FitText text={efecto(card)} x={80} y={1306} w={1020} h={313} scale={s} font={effectFont} color="#000" max={30} min={10} lineHeight={1.14} />
+          <FitText text={magicLabel} x={114} y={194} w={952} h={77} scale={s} font={nameFont} color={textColor} align="right" max={54} min={14} weight={700} singleLine {...textStrokeProps} />
+          <FitText text={efecto(card)} x={80} y={1306} w={1020} h={313} scale={s} font={effectFont} color={effectColor} max={30} min={10} lineHeight={1.14} {...textStrokeProps} />
         </>
       ) : (
         <>
-          <FitText text={filaA(card)} x={80} y={1306} w={1018} h={40} scale={s} font={statFont} color="#000" max={30} min={10} weight={700} singleLine />
+          <FitText text={filaA(card)} x={80} y={1306} w={1018} h={40} scale={s} font={statFont} color={textColor} max={30} min={10} weight={700} singleLine {...textStrokeProps} />
           {pend ? (
             <>
-              <FitText text={String(card.Escala ?? "")} x={76} y={1183} w={65} h={82} scale={s} font={statFont} color="#000" align="center" max={68} min={16} weight={700} singleLine centerY />
-              <FitText text={String(card.Escala ?? "")} x={1039} y={1183} w={65} h={82} scale={s} font={statFont} color="#000" align="center" max={68} min={16} weight={700} singleLine centerY />
-              <FitText text={efectoPendulo(card) || efecto(card)} x={165} y={1088} w={850} h={192} scale={s} font={effectFont} color="#000" max={26} min={9} lineHeight={1.12} />
-              <FitText text={efecto(card)} x={81} y={1354} w={1018} h={209} scale={s} font={effectFont} color="#000" max={23} min={8} lineHeight={1.12} />
+              <FitText text={String(card.Escala ?? "")} x={76} y={1183} w={65} h={82} scale={s} font={statFont} color={textColor} align="center" max={68} min={16} weight={700} singleLine centerY {...textStrokeProps} />
+              <FitText text={String(card.Escala ?? "")} x={1039} y={1183} w={65} h={82} scale={s} font={statFont} color={textColor} align="center" max={68} min={16} weight={700} singleLine centerY {...textStrokeProps} />
+              <FitText text={efectoPendulo(card) || efecto(card)} x={165} y={1088} w={850} h={192} scale={s} font={effectFont} color={effectColor} max={26} min={9} lineHeight={1.12} {...textStrokeProps} />
+              <FitText text={efecto(card)} x={81} y={1354} w={1018} h={209} scale={s} font={effectFont} color={effectColor} max={23} min={8} lineHeight={1.12} {...textStrokeProps} />
             </>
           ) : (
-            <FitText text={efecto(card)} x={81} y={1354} w={1018} h={209} scale={s} font={effectFont} color="#000" max={23} min={8} lineHeight={1.12} />
+            <FitText text={efecto(card)} x={81} y={1354} w={1018} h={209} scale={s} font={effectFont} color={effectColor} max={23} min={8} lineHeight={1.12} {...textStrokeProps} />
           )}
-          <div style={{ position: "absolute", left: P(81, W), top: P(1567, H), width: P(1018, W), height: P(4, H), background: "#000" }} />
-          <div style={{ position: "absolute", left: P(81, W), top: P(1577, H), width: P(1018, W), height: P(40, H), fontFamily: statFont, fontWeight: 700, color: "#000", fontSize: fs(30), lineHeight: 1 }}>
+          <div style={{ position: "absolute", left: P(81, W), top: P(1567, H), width: P(1018, W), height: P(4, H), background: heaven ? GOLD : "#000" }} />
+          <div style={{ position: "absolute", left: P(81, W), top: P(1577, H), width: P(1018, W), height: P(40, H), fontFamily: statFont, fontWeight: 700, color: textColor, fontSize: fs(30), lineHeight: 1, ...textStrokeProps }}>
             <div style={{ position: "absolute", left: P(590, 1018), top: 0, height: "100%", display: "flex", alignItems: "center", whiteSpace: "nowrap" }}>
               <span>ATK/</span><span>{atkText}</span>
             </div>
