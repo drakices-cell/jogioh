@@ -1,6 +1,7 @@
 import React from "react";
 import { Card, nombre } from "../lib/cards";
 import { ZonaId } from "../lib/config";
+import { CardArt } from "./CardArt";
 
 export type Posicion = "ATK" | "DEF";
 

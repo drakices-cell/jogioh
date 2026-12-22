@@ -43,7 +43,7 @@ export default function App() {
           MUDAMUDAMUDA
         </span>
         <span className="mt-auto sfx font-ui text-[10px] uppercase tracking-[0.3em] text-paper/35">
-          beta 0.10
+          beta 0.11
         </span>
       </nav>
 
