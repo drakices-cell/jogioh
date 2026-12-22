@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ORDENAMIENTOS, PARTES, TIPOS } from "../lib/config";
-import { Card, esExtra, esMonstruo, norm } from "../lib/cards";
+import { Card, esExtra, esMonstruo, nivel, norm } from "../lib/cards";
 import { Btn } from "./ui";
 
 export type Filtros = {
@@ -8,6 +8,7 @@ export type Filtros = {
   categoria: "todos" | "monstruo" | "magia";
   tipo: string;
   parte: string;
+  nivel: string;
   pendulo: "todos" | "si" | "no";
   ubicacion: "todos" | "principal" | "extra";
   favoritas: boolean;
@@ -19,6 +20,7 @@ export const FILTROS_INICIALES: Filtros = {
   categoria: "todos",
   tipo: "",
   parte: "",
+  nivel: "",
   pendulo: "todos",
   ubicacion: "todos",
   favoritas: false,
@@ -45,6 +47,10 @@ export function aplicarFiltros(
       }
     }
     if (f.parte && (c.Parte || "").trim() !== f.parte) return false;
+    if (f.nivel) {
+      const n = nivel(c);
+      if (n === null || String(n) !== f.nivel) return false;
+    }
     if (f.pendulo === "si" && norm(c.Pendulo) !== "si") return false;
     if (f.pendulo === "no" && norm(c.Pendulo) === "si") return false;
     if (f.ubicacion === "principal" && esExtra(c)) return false;
@@ -154,7 +160,7 @@ export function BarraFiltros({
 }) {
   const up = (patch: Partial<Filtros>) => setF({ ...f, ...patch });
   const hayFiltro =
-    f.q || f.categoria !== "todos" || f.tipo || f.parte || f.pendulo !== "todos" ||
+    f.q || f.categoria !== "todos" || f.tipo || f.parte || f.nivel || f.pendulo !== "todos" ||
     f.ubicacion !== "todos" || f.favoritas;
 
   return (
@@ -196,6 +202,15 @@ export function BarraFiltros({
           {PARTES.map((p) => (
             <option key={p.id} value={p.id}>
               {p.label}
+            </option>
+          ))}
+        </Select>
+
+        <Select etiqueta="Nivel / Rango / Link" value={f.nivel} onChange={(v) => up({ nivel: v })}>
+          <option value="">Todos</option>
+          {Array.from({ length: 12 }, (_, i) => String(i + 1)).map((n) => (
+            <option key={n} value={n}>
+              {n}
             </option>
           ))}
         </Select>
