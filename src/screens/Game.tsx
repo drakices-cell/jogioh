@@ -8,6 +8,7 @@ import {
   Posicion,
   TableroJugador,
 } from "../components/Board";
+import { CardViewer } from "../components/CardViewer";
 import { Btn, CardTile, ContextMenu, MenuItem, Modal, Rotulo } from "../components/ui";
 import {
   Card,
@@ -102,6 +103,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   const [modal, setModal] = useState<any>(null);
   // Ficha de carta que se abre encima del modal actual (mazos, extra, cementerio…).
   const [infoCard, setInfoCard] = useState<Card | null>(null);
+  const [cartaCompleta, setCartaCompleta] = useState<Card | null>(null);
   const [sel, setSel] = useState<number | null>(null);
   const [toast, setToast] = useState<{ texto: string; card?: Card } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -818,7 +820,10 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     const mia = f.uid && yo?.campo.some((x) => x.uid === f.uid);
     if (!mia) {
       return puedeVerFicha(f)
-        ? [{ label: "Ver información de la carta", onClick: () => setModal({ t: "info", f }) }]
+        ? [
+            { label: "Ver carta completa", onClick: () => setCartaCompleta(f.card) },
+            { label: "Ver información de la carta", onClick: () => setModal({ t: "info", f }) },
+          ]
         : [{ label: "Carta boca abajo del rival", onClick: () => notificar("Carta boca abajo del rival.") }];
     }
     const esMon = esMonstruo(f.card);
@@ -867,6 +872,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       label: "Guardar en el extra deck",
       onClick: () => mover({ desde: "campo", uid: f.uid }, "extra"),
     });
+    items.push({ label: "Ver carta completa", onClick: () => setCartaCompleta(f.card) });
     items.push({ label: "Ver información", onClick: () => setModal({ t: "info", f }) });
     return items;
   }
@@ -874,6 +880,10 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   function menuMano(idx: number): MenuItem[] {
     const c = yo?.mano[idx];
     const items: MenuItem[] = [
+      {
+        label: "Ver carta completa",
+        onClick: () => { if (c) setCartaCompleta(c); },
+      },
       {
         label: c && esPendulo(c) ? "Ver información y efecto péndulo" : "Ver información",
         onClick: () => { if (c) setModal({ t: "info", card: c }); },
@@ -1280,6 +1290,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     onLP: modificarLP,
     onAtaque: declararAtaque,
     onInfo: (c: Card) => setInfoCard(c),
+    onVerCompleta: (c: Card) => setCartaCompleta(c),
     onVerDeck: verCartaDeck,
     catalogo: cards,
   };
@@ -1355,6 +1366,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           />
         </Modal>
       )}
+      {cartaCompleta && <CardViewer card={cartaCompleta} onClose={() => setCartaCompleta(null)} />}
     </div>
   );
 }
@@ -1392,6 +1404,7 @@ function ContenidoModal({
   onLP,
   onAtaque,
   onInfo,
+  onVerCompleta,
   onVerDeck,
   catalogo,
 }: any) {
@@ -1485,7 +1498,10 @@ function ContenidoModal({
     return (
       <div className="flex flex-col gap-4 md:flex-row">
         <div className="w-40 shrink-0">
-          <CardTile card={card} className="aspect-[3/4]" />
+          <CardTile card={card} onClick={() => onVerCompleta(card)} className="aspect-[3/4] cursor-pointer" />
+          <Btn variante="violet" className="mt-2 w-full" onClick={() => onVerCompleta(card)}>
+            Ver carta completa
+          </Btn>
           <p className="mt-2 text-center font-ui text-[11px] uppercase tracking-widest text-paper/50">
             {f ? `${f.zona} · ${f.pos} · ${f.cara ? "boca arriba" : "boca abajo"}` : (card.cardType === "monster" ? "Monstruo" : "Hechizo/Trampa")}
           </p>

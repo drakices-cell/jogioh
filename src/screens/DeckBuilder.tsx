@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { BarraFiltros, aplicarFiltros, FILTROS_INICIALES, Filtros } from "../components/Filters";
+import { CardViewer } from "../components/CardViewer";
 import { Btn, CardTile, ContextMenu, Modal, Rotulo, type MenuItem } from "../components/ui";
 import { Card, atq, def, efecto, efectoPendulo, esBaneada, esExtra, esMonstruo, esPendulo, nivel, nombre, useCards } from "../lib/cards";
 import {
@@ -42,6 +43,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
   const [textoImport, setTextoImport] = useState("");
   const [pendiente, setPendiente] = useState<ReturnType<typeof importarMazo> | null>(null);
   const [detalle, setDetalle] = useState<Card | null>(null);
+  const [completa, setCompleta] = useState<Card | null>(null);
   const [menuColeccion, setMenuColeccion] = useState<{ card: Card; x: number; y: number } | null>(null);
 
   const lista = useMemo(
@@ -228,11 +230,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                       onClick={() => setDetalle(c)}
                       onContext={(e) => {
                         e.preventDefault();
-                        if (cant === 0) {
-                          agregar(c);
-                        } else {
-                          setMenuColeccion({ card: c, x: e.clientX, y: e.clientY });
-                        }
+                        setMenuColeccion({ card: c, x: e.clientX, y: e.clientY });
                       }}
                       favorita={favoritas.includes(n)}
                       onFavorita={(e) => {
@@ -297,6 +295,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                       {n}
                     </button>
                     <div className="flex items-center gap-1">
+                      <button className="border border-ink3 px-1.5 font-ui text-xs text-paper/80 hover:border-gold hover:text-gold" onClick={() => c && setCompleta(c)} title="Ver carta completa">⤢</button>
                       <button className="border border-ink3 px-1.5 font-ui text-xs text-paper/80 hover:border-gold hover:text-gold" onClick={() => quitar(n, false, false)} title="Quitar una">-</button>
                       <span className="w-6 text-center font-ui text-[13px] font-bold tabnum text-paper/80">x{cant}</span>
                       <button className="border border-ink3 px-1.5 font-ui text-xs text-paper/80 hover:border-gold hover:text-gold" onClick={() => c && agregar(c)} title="Agregar una">+</button>
@@ -334,6 +333,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                       {n}
                     </button>
                     <div className="flex items-center gap-1">
+                      <button className="border border-ink3 px-1.5 font-ui text-xs text-paper/80 hover:border-gold hover:text-gold" onClick={() => c && setCompleta(c)} title="Ver carta completa">⤢</button>
                       <button className="border border-ink3 px-1.5 font-ui text-xs text-paper/80 hover:border-gold hover:text-gold" onClick={() => quitar(n, false, true)} title="Quitar una">-</button>
                       <span className="w-6 text-center font-ui text-[13px] font-bold tabnum text-paper/80">x{cant}</span>
                       <button className="border border-ink3 px-1.5 font-ui text-xs text-paper/80 hover:border-gold hover:text-gold" onClick={() => c && agregar(c)} title="Agregar una">+</button>
@@ -437,11 +437,12 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
         const enExtra = esExtra(c);
         const cant = (enExtra ? cE.get(n) : cP.get(n)) || 0;
         const items: MenuItem[] = [
+          { label: "Ver carta completa", onClick: () => setCompleta(c) },
           { label: "Ver información", onClick: () => setDetalle(c) },
           { sep: true, label: "", onClick: () => {} },
-          { label: "Agregar otra copia", onClick: () => agregar(c) },
-          { label: "Quitar una copia", onClick: () => quitar(n, false, enExtra) },
         ];
+        if (cant < COPIAS_MAX) items.push({ label: "Agregar otra copia", onClick: () => agregar(c) });
+        if (cant > 0) items.push({ label: "Quitar una copia", onClick: () => quitar(n, false, enExtra) });
         return (
           <ContextMenu
             x={menuColeccion.x}
@@ -483,6 +484,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
               </div>
             )}
             <div className="flex flex-wrap gap-2 pt-2">
+              <Btn variante="violet" onClick={() => setCompleta(detalle)}>Ver carta completa</Btn>
               <Btn onClick={() => { agregar(detalle); }}>Agregar al mazo</Btn>
               {((esExtra(detalle) ? cE.get(nombre(detalle)) : cP.get(nombre(detalle))) || 0) > 0 && (
                 <Btn variante="ghost" onClick={() => quitar(nombre(detalle), false, esExtra(detalle))}>Quitar una copia</Btn>
@@ -491,6 +493,8 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
           </div>
         </Modal>
       )}
+
+      {completa && <CardViewer card={completa} onClose={() => setCompleta(null)} />}
 
       {/* -------- avisos -------- */}
       {aviso && (

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { BarraFiltros, aplicarFiltros, FILTROS_INICIALES, Filtros } from "../components/Filters";
-import { Btn, Cabecera, CardTile, Estrella, Modal, Rotulo } from "../components/ui";
+import { CardViewer } from "../components/CardViewer";
+import { Btn, Cabecera, CardTile, ContextMenu, Estrella, Modal, Rotulo, type MenuItem } from "../components/ui";
 import {
   Card,
   atq,
@@ -22,6 +23,8 @@ export default function Gallery({ volver }: { volver: () => void }) {
   const [f, setF] = useState<Filtros>(FILTROS_INICIALES);
   const [favoritas, setFavoritas] = useState<string[]>(() => getFavoritos());
   const [abierta, setAbierta] = useState<Card | null>(null);
+  const [completa, setCompleta] = useState<Card | null>(null);
+  const [menu, setMenu] = useState<{ card: Card; x: number; y: number } | null>(null);
 
   const lista = useMemo(() => aplicarFiltros(cards, f, favoritas), [cards, f, favoritas]);
 
@@ -72,6 +75,10 @@ export default function Gallery({ volver }: { volver: () => void }) {
                 toggleFav(nombre(c));
               }}
               onClick={() => setAbierta(c)}
+              onContext={(e) => {
+                e.preventDefault();
+                setMenu({ card: c, x: e.clientX, y: e.clientY });
+              }}
               className="aspect-[3/4] hover:-translate-y-1 hover:shadow-[6px_6px_0_#2A0F4A]"
             />
           ))}
@@ -79,8 +86,28 @@ export default function Gallery({ volver }: { volver: () => void }) {
       )}
 
       {abierta && (
-        <Detalle card={abierta} favorita={favoritas.includes(nombre(abierta))} onFav={() => toggleFav(nombre(abierta))} onClose={() => setAbierta(null)} />
+        <Detalle
+          card={abierta}
+          favorita={favoritas.includes(nombre(abierta))}
+          onFav={() => toggleFav(nombre(abierta))}
+          onVerCompleta={() => setCompleta(abierta)}
+          onClose={() => setAbierta(null)}
+        />
       )}
+
+      {menu && (() => {
+        const c = menu.card;
+        const fav = favoritas.includes(nombre(c));
+        const items: MenuItem[] = [
+          { label: "Ver carta completa", onClick: () => setCompleta(c) },
+          { label: "Ver información", onClick: () => setAbierta(c) },
+          { sep: true, label: "", onClick: () => {} },
+          { label: fav ? "Quitar de favoritas" : "Marcar como favorita", onClick: () => toggleFav(nombre(c)) },
+        ];
+        return <ContextMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />;
+      })()}
+
+      {completa && <CardViewer card={completa} onClose={() => setCompleta(null)} />}
     </div>
   );
 }
@@ -89,11 +116,13 @@ function Detalle({
   card,
   favorita,
   onFav,
+  onVerCompleta,
   onClose,
 }: {
   card: Card;
   favorita: boolean;
   onFav: () => void;
+  onVerCompleta: () => void;
   onClose: () => void;
 }) {
   const a = atq(card);
@@ -119,13 +148,16 @@ function Detalle({
     <Modal titulo={nombre(card)} onClose={onClose} ancho="max-w-2xl">
       <div className="flex flex-col gap-4 md:flex-row">
         <div className="w-full shrink-0 md:w-44">
-          <CardTile card={card} className="aspect-[3/4]" />
+          <CardTile card={card} onClick={onVerCompleta} className="aspect-[3/4] cursor-pointer" />
           <div className="mt-3 flex items-center gap-2 border-2 border-ink3 bg-ink px-3 py-2">
             <Estrella activa={favorita} onClick={onFav} size={22} />
             <span className="font-ui text-xs uppercase tracking-wider text-paper/70">
               {favorita ? "En favoritas" : "Marcar favorita"}
             </span>
           </div>
+          <Btn variante="violet" className="mt-2 w-full" onClick={onVerCompleta}>
+            Ver carta completa
+          </Btn>
         </div>
 
         <div className="min-w-0 flex-1">
