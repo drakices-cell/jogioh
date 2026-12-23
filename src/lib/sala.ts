@@ -14,6 +14,8 @@ export type SalaConfig = {
   local?: boolean;
   decksLocales?: [Deck, Deck];
   nombresLocales?: [string, string];
+  /** Si está activo, robar carta pide permiso al rival/operador. */
+  pedirPermisoRobo?: boolean;
 };
 
 let cfg: SalaConfig | null = null;

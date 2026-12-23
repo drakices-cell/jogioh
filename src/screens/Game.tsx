@@ -61,10 +61,21 @@ function crearJugador(id: string, equipo: 1 | 2 | null, deck: Deck | null, catal
   };
 }
 
+const TIEMPO_TOTAL_MS = 25 * 60 * 1000;
+const TIEMPO_TURNO_MS = 2 * 60 * 1000;
+
+function fmtReloj(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
 function crearPartida(catalogo: Card[]): Partida {
   const cfg = getSala()!;
   const deck = getActiveDeck();
   const jugadores: Record<string, Jugador> = {};
+  const tiempoTotalMs: Record<string, number> = {};
   cfg.orden.forEach((id, i) => {
     const equipo = cfg.modo === "1v1" ? null : cfg.equipo1.includes(id) ? 1 : 2;
     const mazoLocal = cfg.local ? cfg.decksLocales?.[i] || null : null;
@@ -73,6 +84,7 @@ function crearPartida(catalogo: Card[]): Partida {
     jugadores[id] = crearJugador(id, equipo, mazo, catalogoJug);
     if (cfg.local && cfg.nombresLocales?.[i]) jugadores[id].nombre = cfg.nombresLocales[i];
     if (cfg.modo === "1v1") jugadores[id].lp = 8000;
+    tiempoTotalMs[id] = TIEMPO_TOTAL_MS;
   });
   return {
     modo: cfg.modo,
@@ -85,6 +97,10 @@ function crearPartida(catalogo: Card[]): Partida {
     teamLP: { 1: cfg.modo === "2v2" ? 16000 : 0, 2: cfg.modo === "2v2" ? 16000 : 0 },
     jugadores,
     iniciada: true,
+    tiempoTotalMs,
+    tiempoTurnoMs: TIEMPO_TURNO_MS,
+    turnoDe: cfg.orden[0] || "",
+    relojActivo: true,
   };
 }
 
@@ -109,6 +125,9 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   const [aviso, setAviso] = useState<string | null>(null);
   const [logMovil, setLogMovil] = useState(false);
   const [lpGolpe, setLpGolpe] = useState(0);
+  const [tick, setTick] = useState(0);
+  const ultimoTickRef = useRef<number>(Date.now());
+  const perdidoPorTiempoRef = useRef<string>("");
 
   const esLocal = !!cfg?.local;
   // En modo local el "yo" es quien tiene el turno; el operador mueve por ambos.
@@ -242,6 +261,12 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       }
       if (nom) j.nombre = nom;
       const c = () => cartaPorNombre(datos?.carta);
+      const counts = datos?._counts;
+      const syncCount = (arr: Card[], n: number | undefined, factory: () => Card) => {
+        if (typeof n !== "number") return;
+        while (arr.length > n) arr.pop();
+        while (arr.length < n) arr.push(factory());
+      };
       switch (accion) {
         case "robarCarta":
           j.deck.shift();
@@ -285,19 +310,36 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         }
         case "enviarCementerio": {
           const i = j.campo.findIndex((x) => nombre(x.card) === datos?.carta);
-          if (i >= 0) j.cementerio.push(j.campo.splice(i, 1)[0].card);
-          else j.mano.pop();
+          const i2 = i >= 0 ? i : j.campo.findIndex((x) => norm(nombre(x.card)) === norm(String(datos?.carta || "")));
+          if (datos?.desde === "mano") {
+            if (j.mano.length > 0) j.mano.pop();
+            j.cementerio.push(c());
+          } else if (i2 >= 0) {
+            j.cementerio.push(j.campo.splice(i2, 1)[0].card);
+          } else if (j.mano.length > 0) {
+            j.mano.pop();
+            j.cementerio.push(c());
+          }
           break;
         }
         case "desterrar": {
           const i = j.campo.findIndex((x) => nombre(x.card) === datos?.carta);
-          if (i >= 0) j.destierro.push(j.campo.splice(i, 1)[0].card);
-          else j.mano.pop();
+          const i2 = i >= 0 ? i : j.campo.findIndex((x) => norm(nombre(x.card)) === norm(String(datos?.carta || "")));
+          if (datos?.desde === "mano") {
+            if (j.mano.length > 0) j.mano.pop();
+            j.destierro.push(c());
+          } else if (i2 >= 0) {
+            j.destierro.push(j.campo.splice(i2, 1)[0].card);
+          } else if (j.mano.length > 0) {
+            j.mano.pop();
+            j.destierro.push(c());
+          }
           break;
         }
         case "regresarMano": {
           const i = j.campo.findIndex((x) => nombre(x.card) === datos?.carta);
-          if (i >= 0) j.mano.push(j.campo.splice(i, 1)[0].card);
+          const i2 = i >= 0 ? i : j.campo.findIndex((x) => norm(nombre(x.card)) === norm(String(datos?.carta || "")));
+          if (i2 >= 0) j.mano.push(j.campo.splice(i2, 1)[0].card);
           break;
         }
         case "regresarCementerio": {
@@ -356,17 +398,47 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           }
           break;
         }
-        case "guardarDeck":
+        case "guardarDeck": {
+          const i = j.campo.findIndex((x) => nombre(x.card) === datos?.carta);
+          const i2 = i >= 0 ? i : j.campo.findIndex((x) => norm(nombre(x.card)) === norm(String(datos?.carta || "")));
+          if (datos?.desde === "mano") {
+            if (j.mano.length > 0) j.mano.pop();
+          } else if (i2 >= 0) {
+            j.campo.splice(i2, 1);
+          } else if (j.mano.length > 0) {
+            j.mano.pop();
+          }
           j.deck.push({ cardType: "monster", Nombre: "carta oculta" } as Card);
           break;
-        case "guardarExtra":
+        }
+        case "guardarExtra": {
+          const i = j.campo.findIndex((x) => nombre(x.card) === datos?.carta);
+          const i2 = i >= 0 ? i : j.campo.findIndex((x) => norm(nombre(x.card)) === norm(String(datos?.carta || "")));
+          if (datos?.desde === "mano") {
+            if (j.mano.length > 0) j.mano.pop();
+          } else if (i2 >= 0) {
+            j.campo.splice(i2, 1);
+          } else if (j.mano.length > 0) {
+            j.mano.pop();
+          }
           j.extra.push({ cardType: "monster", Nombre: "carta oculta" } as Card);
           break;
+        }
         case "mostrarCarta":
           // el mensaje "mostrar" ya revela la carta
           break;
         default:
           break;
+      }
+      if (counts) {
+        const oculta = () => ({ cardType: "monster", Nombre: "carta oculta" } as Card);
+        syncCount(j.mano, counts.manoN, oculta);
+        syncCount(j.deck, counts.deckN, oculta);
+        syncCount(j.extra, counts.extraN, oculta);
+        // cementerio/destierro/campo have real cards; only trim extras to avoid ghost growth
+        if (typeof counts.cementerioN === "number") while (j.cementerio.length > counts.cementerioN) j.cementerio.pop();
+        if (typeof counts.destierroN === "number") while (j.destierro.length > counts.destierroN) j.destierro.pop();
+        if (typeof counts.campoN === "number") while (j.campo.length > counts.campoN) j.campo.pop();
       }
     });
   }
@@ -416,6 +488,16 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         const actor = msg.pid || msg.jugador;
         if (actor && msg.jugador && msg.jugador !== "Sistema") {
           aplicarLogRemoto(actor, msg.jugador, msg.accion, msg.datos || {});
+          if (msg.accion === "robarCarta") {
+            setToast({ texto: `${msg.jugador} robó una carta del deck` });
+            setTimeout(() => setToast(null), 1800);
+          } else if (msg.accion === "buscarCarta") {
+            setToast({ texto: `${msg.jugador} sacó una carta del deck` });
+            setTimeout(() => setToast(null), 1800);
+          } else if (msg.accion === "repartirInicial") {
+            setToast({ texto: `${msg.jugador} tomó su mano inicial` });
+            setTimeout(() => setToast(null), 1800);
+          }
         }
         break;
       }
@@ -431,7 +513,42 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         setP((p) => {
           p.turno = msg.turno;
           p.primeraRonda = msg.primeraRonda;
+          p.turnoDe = p.orden[p.turno] || p.turnoDe;
+          p.tiempoTurnoMs = TIEMPO_TURNO_MS;
+          p.relojActivo = true;
+          if (msg.tiempoTotalMs) p.tiempoTotalMs = { ...p.tiempoTotalMs, ...msg.tiempoTotalMs };
         });
+        break;
+      }
+      case "tiempo": {
+        setP((p) => {
+          if (msg.turnoDe) p.turnoDe = msg.turnoDe;
+          if (typeof msg.tiempoTurnoMs === "number") p.tiempoTurnoMs = msg.tiempoTurnoMs;
+          if (msg.tiempoTotalMs) p.tiempoTotalMs = { ...p.tiempoTotalMs, ...msg.tiempoTotalMs };
+          if (typeof msg.relojActivo === "boolean") p.relojActivo = msg.relojActivo;
+          if (msg.perdedorTiempo) p.perdedorTiempo = msg.perdedorTiempo;
+        });
+        if (msg.perdedorTiempo && !ref.current?.perdedorTiempo) {
+          const nom = ref.current?.jugadores[msg.perdedorTiempo]?.nombre || msg.perdedorTiempo;
+          setAviso(`${nom} perdió por tiempo.`);
+          setLog((l) => [...l, { hora: horaAhora(), jugador: "Sistema", accion: "sistema", datos: {}, texto: `${nom} perdió por tiempo.`, rel: "sistema" }]);
+        }
+        break;
+      }
+      case "pedirRobo": {
+        if (msg.de === yoId) break;
+        setModal({ t: "permisoRobo", de: msg.de, nombre: msg.nombre || msg.de });
+        break;
+      }
+      case "respRobo": {
+        if (msg.de === yoId) break;
+        if (msg.ok) {
+          setAviso(`${msg.nombre || msg.de} aprobó el robo.`);
+          ejecutarRobo();
+        } else {
+          setAviso(`${msg.nombre || msg.de} rechazó el robo.`);
+        }
+        setTimeout(() => setAviso(null), 2200);
         break;
       }
       case "mostrar": {
@@ -457,12 +574,17 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
 
   /* ---------------- emisión ---------------- */
   function hacer(accion: string, datos: any, fn: (p: Partida) => void) {
+    if (ref.current?.perdedorTiempo) {
+      notificar("La partida terminó por tiempo.");
+      return;
+    }
     setP(fn);
     const yo = ref.current!.jugadores[yoId];
     const texto = formatearAccion(yo.nombre, accion, datos);
     const entrada: LogEntry = { hora: horaAhora(), jugador: yo.nombre, accion, datos, texto, rel: "yo" };
     setLog((l) => [...l, entrada]);
-    emit({ tipo: "log", hora: entrada.hora, jugador: yo.nombre, accion, datos, texto, pid: yoId });
+    const counts = { manoN: yo.mano.length, deckN: yo.deck.length, cementerioN: yo.cementerio.length, destierroN: yo.destierro.length, extraN: yo.extra.length, campoN: yo.campo.length };
+    emit({ tipo: "log", hora: entrada.hora, jugador: yo.nombre, accion, datos: { ...datos, _counts: counts }, texto, pid: yoId });
     emit({ tipo: "estado", pid: yoId, estado: ref.current!.jugadores[yoId] });
   }
 
@@ -471,6 +593,25 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   const sinRobo = !!partida && partida.primeraRonda && esMiTurno;
 
   /* ---------------- acciones ---------------- */
+  function ejecutarRobo() {
+    const p0 = ref.current;
+    const yy = p0?.jugadores[yoId];
+    if (!p0 || !yy) return;
+    if (yy.deck.length === 0) {
+      notificar("Tu deck está vacío: no puedes robar (derrota manual).");
+      return;
+    }
+    hacer("robarCarta", {}, (p) => {
+      const j = p.jugadores[yoId];
+      const c = j.deck.shift();
+      if (c) j.mano.push(c);
+      j.deck = barajar(j.deck);
+    });
+    setToast({ texto: "Robaste una carta del deck" });
+    setTimeout(() => setToast(null), 1800);
+    setSel(null);
+  }
+
   function robar() {
     if (!yo) return;
     if (yo.deck.length === 0) {
@@ -497,6 +638,52 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     });
   }
 
+
+  useEffect(() => { ultimoTickRef.current = Date.now(); }, [partida?.turnoDe]);
+
+  useEffect(() => {
+    if (!partida || !partida.relojActivo || partida.perdedorTiempo) return;
+    const id = window.setInterval(() => setTick((x) => x + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [partida?.relojActivo, partida?.perdedorTiempo, !!partida]);
+
+  useEffect(() => {
+    if (!partida || !partida.relojActivo || partida.perdedorTiempo) return;
+    const ahora = Date.now();
+    const delta = Math.min(5000, Math.max(0, ahora - (ultimoTickRef.current || ahora)));
+    ultimoTickRef.current = ahora;
+    if (delta <= 0) return;
+    const actor = partida.turnoDe || partida.orden[partida.turno];
+    if (!actor) return;
+    const esArbitro = esLocal || cfg?.creador === yoId || (!!cfg?.practica && cfg?.nombre === yoId);
+    setP((p) => {
+      if (!p.relojActivo || p.perdedorTiempo) return;
+      const a = p.turnoDe || p.orden[p.turno];
+      if (!a) return;
+      p.tiempoTurnoMs = Math.max(0, p.tiempoTurnoMs - delta);
+      p.tiempoTotalMs[a] = Math.max(0, (p.tiempoTotalMs[a] ?? TIEMPO_TOTAL_MS) - delta);
+      if ((p.tiempoTotalMs[a] ?? 0) <= 0 || p.tiempoTurnoMs <= 0) {
+        p.perdedorTiempo = a;
+        p.relojActivo = false;
+      }
+    });
+    window.setTimeout(() => {
+      const p = ref.current;
+      if (!p) return;
+      if (esArbitro) {
+        if (p.perdedorTiempo && perdidoPorTiempoRef.current !== p.perdedorTiempo) {
+          perdidoPorTiempoRef.current = p.perdedorTiempo;
+          const nom = p.jugadores[p.perdedorTiempo]?.nombre || p.perdedorTiempo;
+          const texto = nom + " perdio por tiempo.";
+          setLog((l) => [...l, { hora: horaAhora(), jugador: "Sistema", accion: "sistema", datos: {}, texto, rel: "sistema" }]);
+          setAviso(texto);
+          emit({ tipo: "tiempo", turnoDe: p.turnoDe, tiempoTurnoMs: p.tiempoTurnoMs, tiempoTotalMs: p.tiempoTotalMs, relojActivo: p.relojActivo, perdedorTiempo: p.perdedorTiempo, pid: String(Math.random()) });
+        } else if (!p.perdedorTiempo && Math.random() < 0.25) {
+          emit({ tipo: "tiempo", turnoDe: p.turnoDe, tiempoTurnoMs: p.tiempoTurnoMs, tiempoTotalMs: p.tiempoTotalMs, relojActivo: p.relojActivo, pid: String(Math.random()) });
+        }
+      }
+    }, 0);
+  }, [tick, partida?.turnoDe, partida?.turno, partida?.relojActivo, partida?.perdedorTiempo, esLocal, cfg?.creador, cfg?.practica, cfg?.nombre, yoId]);
   // Reparto inicial: se hace ya dentro de la partida, no al crear el estado,
   // para que el mensaje llegue con la sala formada y el rival vea la mano.
   function repartirInicial() {
@@ -660,7 +847,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
             : destino === "deck"
               ? "guardarDeck"
               : "guardarExtra";
-    hacer(accion, { carta: nombre(c), cartaObj: c }, (p) => {
+    hacer(accion, { carta: nombre(c), cartaObj: c, desde: src.desde }, (p) => {
       const j = p.jugadores[yoId];
       let cc: Card | null = null;
       if (src.desde === "campo") {
@@ -798,6 +985,9 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     const segundaVuelta = !partida.primeraRonda;
     hacer("terminarTurno", {}, (p) => {
       p.turno = n;
+      p.turnoDe = p.orden[n] || p.turnoDe;
+      p.tiempoTurnoMs = TIEMPO_TURNO_MS;
+      p.relojActivo = true;
       p.jugadores[yoId].fase = 1;
       const sig = p.jugadores[p.orden[n]];
       if (sig) {
@@ -807,7 +997,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       if (p.primeraRonda) p.primeraRonda = false;
     });
     void segundaVuelta;
-    emit({ tipo: "turno", turno: n, primeraRonda: false });
+    emit({ tipo: "turno", turno: n, primeraRonda: false, turnoDe: ref.current?.orden[n] || "", tiempoTurnoMs: TIEMPO_TURNO_MS, tiempoTotalMs: ref.current?.tiempoTotalMs || {} });
     if (esLocal) {
       setSel(null);
       setModal(null);
@@ -1072,6 +1262,12 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         }`}
       >
         {faseTexto}
+      </span>
+      <span className="border border-ink3 px-2 py-1 font-ui text-[10px] uppercase tracking-widest text-paper/70" title="Tiempo total restante del jugador en turno">
+        Total: <b className="tabnum text-gold">{fmtReloj((partida.tiempoTotalMs[partida.turnoDe || partida.orden[partida.turno]] ?? TIEMPO_TOTAL_MS))}</b>
+      </span>
+      <span className={`border px-2 py-1 font-ui text-[10px] uppercase tracking-widest ${partida.tiempoTurnoMs <= 30000 ? "border-tinta text-tinta" : "border-ink3 text-paper/70"}`} title="Tiempo restante de esta jugada/turno">
+        Turno: <b className="tabnum">{fmtReloj(partida.tiempoTurnoMs)}</b>
       </span>
       <span className="font-ui text-[10px] uppercase tracking-widest text-paper/40">
         {esLocal
@@ -1341,7 +1537,21 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         </div>
       )}
 
-      {modal && (
+      {modal && (modal.t === "permisoRobo" || modal.t === "permisoRoboLocal") && (
+        <Modal titulo={modal.t === "permisoRobo" ? "Solicitud de robo" : "Confirmar robo"} onClose={() => { if (modal.t === "permisoRobo") emit({ tipo: "respRobo", de: yoId, nombre: cfg?.nombre || yoId, ok: false, para: modal.de, pid: String(Math.random()) }); setModal(null); }}>
+          <div className="space-y-3">
+            <p className="font-ui text-sm uppercase tracking-wider text-paper/80">
+              {modal.t === "permisoRobo" ? (<><b className="text-gold">{modal.nombre}</b> quiere robar una carta.</>) : "Modo controlado: confirma que el otro jugador permite robar."}
+            </p>
+            <div className="flex gap-2">
+              <Btn onClick={() => { if (modal.t === "permisoRobo") emit({ tipo: "respRobo", de: yoId, nombre: cfg?.nombre || yoId, ok: true, para: modal.de, pid: String(Math.random()) }); setModal(null); if (modal.t === "permisoRoboLocal") ejecutarRobo(); }}>Permitir{modal.t === "permisoRoboLocal" ? " y robar" : ""}</Btn>
+              <Btn variante="ghost" onClick={() => { if (modal.t === "permisoRobo") emit({ tipo: "respRobo", de: yoId, nombre: cfg?.nombre || yoId, ok: false, para: modal.de, pid: String(Math.random()) }); setModal(null); }}>{modal.t === "permisoRoboLocal" ? "Cancelar" : "Rechazar"}</Btn>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {modal && !(modal.t === "permisoRobo" || modal.t === "permisoRoboLocal") && (
         <Modal
           titulo={modalTitulo(modal)}
           onClose={() => {

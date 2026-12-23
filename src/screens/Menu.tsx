@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { Btn, Marca, Modal, Rotulo } from "../components/ui";
 import { useCards } from "../lib/cards";
 import { codigoAleatorio, enviar, netEstado, salirDeSala, unirseASala } from "../lib/network";
@@ -28,6 +28,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
   const [aviso, setAviso] = useState<string | null>(null);
   const [verAdmin, setVerAdmin] = useState(() => localStorage.getItem("jogioh_admin") === "1");
   const [red, setRed] = useState(netEstado().mode);
+  const [pedirPermisoRobo, setPedirPermisoRobo] = useState(false);
   const jugadoresRef = useRef<string[]>([]);
   const equiposRef = useRef(equipos);
   const esCreadorRef = useRef(false);
@@ -80,6 +81,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
             equipo1: m.equipo1,
             equipo2: m.equipo2,
             practica: false,
+            pedirPermisoRobo: !!m.pedirPermisoRobo,
           });
           ir("#/game");
         } else if (m.tipo === "equipoUpdate") {
@@ -178,6 +180,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
       local: true,
       decksLocales: [mazoLocalA, mazoLocalB],
       nombresLocales: [mazoLocalA.nombre, mazoLocalB.nombre],
+      pedirPermisoRobo,
     });
     ir("#/game");
   }
@@ -203,7 +206,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
       // Orden alterno: E1, E2, E1, E2. Empieza el primero del Equipo 1.
       orden = [e1[0], e2[0], e1[1], e2[1]].filter(Boolean);
     }
-    enviar({ tipo: "iniciar", modo, orden, equipo1: e1, equipo2: e2, creador: yo });
+    enviar({ tipo: "iniciar", modo, orden, equipo1: e1, equipo2: e2, creador: yo, pedirPermisoRobo });
     setSala({
       modo,
       codigo,
@@ -214,6 +217,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
       equipo1: e1,
       equipo2: e2,
       practica: false,
+      pedirPermisoRobo,
     });
     ir("#/game");
   }
@@ -405,7 +409,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
               </b>
             </span>
             <span>Efectos: solo texto, todo manual</span>
-            <span className="ml-auto">v0.15 beta</span>
+            <span className="ml-auto">v0.16 beta</span>
           </div>
         </section>
       </div>
@@ -462,6 +466,10 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
                 </label>
               ))}
             </div>
+            <label className="flex items-start gap-3 border-2 border-ink3 bg-ink/60 p-3 font-ui text-xs uppercase tracking-wider text-paper/80">
+              <input type="checkbox" checked={pedirPermisoRobo} onChange={(e) => setPedirPermisoRobo(e.target.checked)} className="mt-0.5" />
+              <span>Pedir permiso al otro jugador antes de robar carta (modo controlado)</span>
+            </label>
             <div className="flex flex-wrap gap-2 border-t border-ink3 pt-3">
               <Btn onClick={iniciarLocal}>Comenzar partida local</Btn>
               <Btn variante="ghost" onClick={() => ir("#/deckbuilder")}>
@@ -516,6 +524,10 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
                 </div>
               </div>
             </div>
+            <label className="flex items-start gap-3 border-2 border-ink3 bg-ink/60 p-3 font-ui text-xs uppercase tracking-wider text-paper/80">
+              <input type="checkbox" checked={pedirPermisoRobo} onChange={(e) => setPedirPermisoRobo(e.target.checked)} className="mt-0.5" />
+              <span>Pedir permiso al rival antes de robar carta (modo controlado)</span>
+            </label>
             <div className="border-t border-ink3 pt-3">
               <Btn variante="ghost" onClick={practicar}>
                 Practicar solo (sin conexión)

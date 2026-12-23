@@ -41,6 +41,12 @@ export type Partida = {
   teamLP: { 1: number; 2: number };
   jugadores: Record<string, Jugador>;
   iniciada: boolean;
+  // Relojes (ms). tiempoTotal por jugador; tiempoTurno se reinicia cada turno.
+  tiempoTotalMs: Record<string, number>;
+  tiempoTurnoMs: number;
+  turnoDe: string;
+  relojActivo: boolean;
+  perdedorTiempo?: string;
 };
 
 export type Handlers = {
