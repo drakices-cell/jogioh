@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import { Marca } from "./components/ui";
 import { loadAllCards } from "./lib/cards";
 import Admin from "./screens/Admin";
@@ -36,14 +36,14 @@ export default function App() {
     <div className="flex min-h-screen">
       {/* riel vertical: marca + onomatopeya */}
       <nav className="sticky top-0 hidden h-screen w-16 shrink-0 flex-col items-center gap-6 border-r-2 border-ink3 bg-ink py-5 md:flex halftone">
-        <button onClick={() => ir("#/")} title="Menú principal">
+        <button onClick={() => ir("#/")} title="MenÃº principal">
           <Marca size={38} />
         </button>
         <span className="sfx font-display text-base font-black italic tracking-[0.2em] text-gold/80">
           MUDAMUDAMUDA
         </span>
         <span className="mt-auto sfx font-ui text-[10px] uppercase tracking-[0.3em] text-paper/35">
-          beta 0.16
+          beta 0.17
         </span>
       </nav>
 
@@ -67,4 +67,5 @@ export default function App() {
     </div>
   );
 }
+
 

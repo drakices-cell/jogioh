@@ -29,6 +29,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
   const [verAdmin, setVerAdmin] = useState(() => localStorage.getItem("jogioh_admin") === "1");
   const [red, setRed] = useState(netEstado().mode);
   const [pedirPermisoRobo, setPedirPermisoRobo] = useState(false);
+  const [verReglas, setVerReglas] = useState(false);
   const jugadoresRef = useRef<string[]>([]);
   const equiposRef = useRef(equipos);
   const esCreadorRef = useRef(false);
@@ -288,6 +289,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
     },
     { n: "04", t: "CONSTRUCTOR DE MAZOS", s: "Arma tu mazo", icono: "🃏", acc: () => ir("#/deckbuilder") },
     { n: "05", t: "VER TODAS LAS CARTAS", s: "Colección completa", icono: "📖", acc: () => ir("#/cartas") },
+        { n: "06", t: "REGLAS", s: "Como se juega", icono: "??", acc: () => setVerReglas(true) },
     ...(verAdmin
       ? [{ n: "06", t: "ADMIN", s: "Panel oculto", icono: "⚙️", acc: () => ir("#/admin") }]
       : []),
@@ -409,7 +411,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
               </b>
             </span>
             <span>Efectos: solo texto, todo manual</span>
-            <span className="ml-auto">v0.16 beta</span>
+            <span className="ml-auto">v0.17 beta</span>
           </div>
         </section>
       </div>
@@ -718,7 +720,19 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
           {error || aviso}
         </div>
       )}
+
+      {verReglas && (
+        <Modal titulo="Reglas" onClose={() => setVerReglas(false)} ancho="max-w-3xl">
+          <div className="space-y-3 font-ui text-sm uppercase tracking-wider text-paper/80">
+            <p className="text-paper/50">Las reglas se agregaran aqui pronto.</p>
+            <div className="border-2 border-ink3 bg-ink/60 p-4 min-h-[180px]">
+              <p className="text-paper/35 normal-case tracking-normal font-body text-base">(Contenido pendiente - el texto sera agregado luego)</p>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
+
 

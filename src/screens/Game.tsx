@@ -124,6 +124,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   const [toast, setToast] = useState<{ texto: string; card?: Card } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [logMovil, setLogMovil] = useState(false);
+  const [verReglas, setVerReglas] = useState(false);
   const [lpGolpe, setLpGolpe] = useState(0);
   const [tick, setTick] = useState(0);
   const ultimoTickRef = useRef<number>(Date.now());
@@ -1293,6 +1294,9 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         <Btn variante="ghost" onClick={() => setLogMovil(true)} className="xl:hidden">
           Registro
         </Btn>
+        <Btn variante="ghost" onClick={() => setVerReglas(true)}>
+          Reglas
+        </Btn>
         <Btn
           variante="violet"
           onClick={() => {
@@ -1535,6 +1539,17 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 border-2 border-tinta bg-tinta px-5 py-3 font-ui uppercase tracking-wider text-paper shadow-[6px_6px_0_#000] corta">
           {aviso}
         </div>
+      )}
+
+      {verReglas && (
+        <Modal titulo="Reglas" onClose={() => setVerReglas(false)} ancho="max-w-3xl">
+          <div className="space-y-3 font-ui text-sm uppercase tracking-wider text-paper/80">
+            <p className="text-paper/50">Las reglas se agregaran aqui pronto.</p>
+            <div className="border-2 border-ink3 bg-ink/60 p-4 min-h-[180px]">
+              <p className="text-paper/35 normal-case tracking-normal font-body text-base">(Contenido pendiente - el texto sera agregado luego)</p>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {modal && (modal.t === "permisoRobo" || modal.t === "permisoRoboLocal") && (

@@ -1,5 +1,5 @@
 import { COPIAS_MAX, EXTRA_MAX, MAZO_MAX, MAZOS_GUARDADOS_MAX, MAZO_MIN } from "./config";
-import { Card, esExtra, nombre, nivel, norm } from "./cards";
+import { Card, esExtra, nombre, norm } from "./cards";
 
 export type Deck = {
   nombre: string;
@@ -112,20 +112,66 @@ export function barajar<T>(arr: T[]): T[] {
   return a;
 }
 
-export function mazoAleatorio(catalogo: Card[]): Deck {
+export type RandomDeckOpts = {
+  total: number; // 40-60
+  magias: number; // cantidad de magias/trampas/campo/mixtas
+  magCampo: number;
+  magMixta: number;
+  magMagica: number;
+  magTrampa: number;
+  monNormales: number; // cantidad de monstruos normales (resto cantantes)
+  pendulos: "pocos" | "normales" | "muchos";
+  extraXyz: number;
+  extraSincro: number;
+  extraLink: number;
+  incluirGemini: boolean;
+  incluirRequiem: boolean;
+  incluirFusiones: boolean;
+  incluirHeaven: boolean;
+};
+
+export const RANDOM_DECK_DEFAULTS: RandomDeckOpts = {
+  total: 60,
+  magias: 20,
+  magCampo: 2,
+  magMixta: 2,
+  magMagica: 10,
+  magTrampa: 6,
+  monNormales: 30,
+  pendulos: "normales",
+  extraXyz: 5,
+  extraSincro: 5,
+  extraLink: 5,
+  incluirGemini: false,
+  incluirRequiem: false,
+  incluirFusiones: false,
+  incluirHeaven: false,
+};
+
+function tipoIncluye(c: Card, t: string): boolean {
+  return norm(`${c.Tipo || ""} ${c.Subtipo || ""}`).includes(norm(t));
+}
+function esMagiaTipo(c: Card): boolean {
+  if (c.cardType === "monster") return false;
+  const t = norm(c.Tipo || "");
+  return /magica|spell|magia/.test(t) && !/tramp|mixt|campo/.test(t);
+}
+function esTrampaTipo(c: Card): boolean { return c.cardType !== "monster" && tipoIncluye(c, "trampa"); }
+function esCampoTipo(c: Card): boolean { return c.cardType !== "monster" && tipoIncluye(c, "campo"); }
+function esMixtaTipo(c: Card): boolean { return c.cardType !== "monster" && tipoIncluye(c, "mixt"); }
+function esCantante(c: Card): boolean { return c.cardType === "monster" && tipoIncluye(c, "cantante"); }
+function esGemini(c: Card): boolean { return c.cardType === "monster" && tipoIncluye(c, "gemini"); }
+function esRequiem(c: Card): boolean { return tipoIncluye(c, "requiem"); }
+function esHeaven(c: Card): boolean { return tipoIncluye(c, "heaven"); }
+function esFusion(c: Card): boolean { return tipoIncluye(c, "fusion"); }
+
+export function mazoAleatorio(catalogo: Card[], opts?: Partial<RandomDeckOpts>): Deck {
+  const o: RandomDeckOpts = { ...RANDOM_DECK_DEFAULTS, ...(opts || {}) };
   // Las cartas de Parte 0 no entran en mazos aleatorios (solo manual).
   const base = catalogo.filter((c) => (c.Parte || "").trim() !== "0");
-  const legales = base.filter((c) => !esExtra(c));
-  const monstruos = legales.filter((c) => c.cardType === "monster");
-  const magicas = legales.filter((c) => c.cardType !== "monster"); // mágicas/trampas/campo/mixtas
-  const monBajo = monstruos.filter((c) => {
-    const nv = nivel(c);
-    return nv === null || nv < 5;
-  });
-  const monAlto = monstruos.filter((c) => {
-    const nv = nivel(c);
-    return nv !== null && nv >= 5;
-  });
+  const total = Math.max(MAZO_MIN, Math.min(MAZO_MAX, Math.round(o.total || MAZO_MAX)));
+  const magiasObj = Math.max(0, Math.min(total, Math.round(o.magias)));
+  const monsObj = total - magiasObj;
 
   const counts = new Map<string, number>();
   const principal: string[] = [];
@@ -136,12 +182,10 @@ export function mazoAleatorio(catalogo: Card[]): Deck {
     principal.push(n);
     return true;
   };
-
-  // Toma `need` cartas de un pool, priorizando sin repetir más de COPIAS_MAX.
   const tomar = (pool: Card[], need: number) => {
     const bag = barajar(pool);
     let guard = 0;
-    while (need > 0 && guard++ < 5000) {
+    while (need > 0 && guard++ < 6000) {
       const disponibles = bag.filter((c) => puede(nombre(c)));
       if (!disponibles.length) break;
       const c = disponibles[Math.floor(Math.random() * disponibles.length)];
@@ -150,36 +194,78 @@ export function mazoAleatorio(catalogo: Card[]): Deck {
     }
   };
 
-  // Principal (60): 2/3 monstruos (40) y 1/3 mágicas (20).
-  // De esos 40 monstruos: 2/3 < 5 estrellas (27) y 1/3 >= 5 (13).
-  const total = MAZO_MAX; // 60
-  const objetivoMons = Math.round((total * 2) / 3); // 40
-  const objetivoMag = total - objetivoMons; // 20
-  const objetivoMonAlto = Math.round(objetivoMons / 3); // 13
-  const objetivoMonBajo = objetivoMons - objetivoMonAlto; // 27
+  // --- MAGIAS / TRAMPAS / CAMPO / MIXTAS ---
+  const spellsBase = base.filter((c) => c.cardType !== "monster" && !esExtra(c));
+  const poolCampo = spellsBase.filter(esCampoTipo);
+  const poolMixta = spellsBase.filter(esMixtaTipo);
+  const poolTrampa = spellsBase.filter(esTrampaTipo);
+  const poolMagica = spellsBase.filter((c) => esMagiaTipo(c) && !esCampoTipo(c));
+  const poolSpellAny = spellsBase;
 
-  tomar(monBajo, objetivoMonBajo);
-  tomar(monAlto, objetivoMonAlto);
-  // si faltan monstruos por falta de pool, completa con cualquier monstruo
-  const monsActual = principal.filter((n) => {
-    const c = base.find((x) => nombre(x) === n);
-    return c?.cardType === "monster";
-  }).length;
-  if (monsActual < objetivoMons) tomar(monstruos, objetivoMons - monsActual);
+  const partesMag = [o.magCampo, o.magMixta, o.magMagica, o.magTrampa].map((n) => Math.max(0, Math.round(n)));
+  const sumaMag = partesMag.reduce((a, b) => a + b, 0) || 1;
+  const objetivosMag = partesMag.map((n) => Math.floor((n / sumaMag) * magiasObj));
+  let remMag = magiasObj - objetivosMag.reduce((a, b) => a + b, 0);
+  for (let i = 0; remMag > 0 && i < objetivosMag.length; i++, remMag--) objetivosMag[i]++;
+  tomar(poolCampo, objetivosMag[0]);
+  tomar(poolMixta, objetivosMag[1]);
+  tomar(poolMagica, objetivosMag[2]);
+  tomar(poolTrampa, objetivosMag[3]);
+  if (principal.filter((n) => { const c = base.find(x=>nombre(x)===n); return c && c.cardType!=="monster" && !esExtra(c); }).length < magiasObj) {
+    tomar(poolSpellAny, magiasObj - principal.filter((n) => { const c = base.find(x=>nombre(x)===n); return c && c.cardType!=="monster" && !esExtra(c); }).length);
+  }
 
-  tomar(magicas, objetivoMag);
-  // si faltan mágicas, completa con mágicas relajando repeticiones y luego con monstruos
-  if (principal.length < total) tomar(magicas, total - principal.length);
-  if (principal.length < total) tomar(monstruos, total - principal.length);
+  // --- MONSTRUOS ---
+  const monsBase = base.filter((c) => c.cardType === "monster" && !esExtra(c) && !esRequiem(c) && !esHeaven(c));
+  const allowGemini = !!o.incluirGemini;
+  const monsPermitidos = monsBase.filter((c) => allowGemini || !esGemini(c));
+  const normalesPool = monsPermitidos.filter((c) => !esCantante(c));
+  const cantantesPool = monsPermitidos.filter((c) => esCantante(c));
+  const monNormalesObj = Math.max(0, Math.min(monsObj, Math.round(o.monNormales)));
+  const monCantantesObj = Math.max(0, monsObj - monNormalesObj);
 
-  // Extra Deck (15): 3-5 Links, resto mitad Sincro y mitad XYZ; si sobra 1, Fusión.
-  const extraPool = base.filter((c) => esExtra(c));
-  const porTipo = (t: string) =>
-    extraPool.filter((c) => norm(c.Tipo || "").includes(norm(t)));
+  const pendMode = o.pendulos || "normales";
+  const contarMons = () => principal.filter((n)=>{ const c=base.find(x=>nombre(x)===n); return c && c.cardType==='monster' && !esExtra(c); }).length;
+  const antesMons = contarMons();
+  const tomarConPendulo = (pool: Card[], need: number) => {
+    if (need <= 0) return;
+    const pend = pool.filter((c) => norm(c.Pendulo) === "si");
+    const noPend = pool.filter((c) => norm(c.Pendulo) !== "si");
+    let pendNeed = pendMode === "pocos" ? Math.round(need * 0.15) : pendMode === "muchos" ? Math.round(need * 0.6) : Math.round(need * 0.33);
+    pendNeed = Math.max(0, Math.min(need, pendNeed));
+    const before = contarMons();
+    tomar(pend.length ? pend : pool, pendNeed);
+    const gotPend = contarMons() - before;
+    const remaining = need - gotPend;
+    if (remaining > 0) tomar(noPend.length ? noPend : pool, remaining);
+  };
+  tomarConPendulo(normalesPool, monNormalesObj);
+  tomarConPendulo(cantantesPool, monCantantesObj);
+  const monsActual = contarMons() - antesMons;
+  if (monsActual < monsObj) tomar(monsPermitidos, monsObj - monsActual);
+  if (contarMons() < monsObj) tomar(monsBase.length ? monsBase : monsPermitidos, monsObj - contarMons());
+
+  // completar total (sin Parte 0)
+  const legales = base.filter((c) => !esExtra(c) && (allowGemini || !esGemini(c)) && !esRequiem(c) && !esHeaven(c));
+  if (principal.length < total) tomar(legales, total - principal.length);
+  if (principal.length < total) tomar(spellsBase, total - principal.length);
+  if (principal.length < total) tomar(monsPermitidos, total - principal.length);
+
+  // --- EXTRA DECK ---
+  const extraPoolAll = base.filter((c) => esExtra(c));
+  const extraPool = extraPoolAll.filter((c) => {
+    if (esRequiem(c)) return !!o.incluirRequiem;
+    if (esHeaven(c)) return !!o.incluirHeaven;
+    if (esFusion(c)) return !!o.incluirFusiones;
+    return true;
+  });
+  const porTipo = (t: string) => extraPool.filter((c) => tipoIncluye(c, t));
   const links = porTipo("link");
   const sincros = porTipo("sincro");
   const xyz = porTipo("xyz");
   const fusiones = porTipo("fusion");
+  const requiem = extraPool.filter((c) => esRequiem(c));
+  const heaven = extraPool.filter((c) => esHeaven(c));
 
   const exCounts = new Map<string, number>();
   const extra: string[] = [];
@@ -193,7 +279,7 @@ export function mazoAleatorio(catalogo: Card[]): Deck {
   const tomarEx = (pool: Card[], need: number) => {
     const bag = barajar(pool);
     let guard = 0;
-    while (need > 0 && guard++ < 3000) {
+    while (need > 0 && guard++ < 4000) {
       const disp = bag.filter((c) => puedeEx(nombre(c)));
       if (!disp.length) break;
       pushEx(nombre(disp[Math.floor(Math.random() * disp.length)]));
@@ -201,39 +287,36 @@ export function mazoAleatorio(catalogo: Card[]): Deck {
     }
   };
 
-  const linksObjetivo = 3 + Math.floor(Math.random() * 3); // 3..5
-  tomarEx(links, Math.min(linksObjetivo, EXTRA_MAX));
+  const exParts = [o.extraXyz, o.extraSincro, o.extraLink].map((n) => Math.max(0, Math.round(n)));
+  const exSum = exParts.reduce((a, b) => a + b, 0) || 1;
+  const exObj = exParts.map((n) => Math.floor((n / exSum) * EXTRA_MAX));
+  let remEx = EXTRA_MAX - exObj.reduce((a, b) => a + b, 0);
+  for (let i = 0; remEx > 0 && i < exObj.length; i++, remEx--) exObj[i]++;
+  tomarEx(xyz, exObj[0]);
+  tomarEx(sincros, exObj[1]);
+  tomarEx(links, exObj[2]);
 
-  const restante = Math.max(0, EXTRA_MAX - extra.length);
-  const sincroN = Math.floor(restante / 2);
-  const xyzN = restante - sincroN; // la "otra mitad" (si impar, queda 1 más aquí)
-  // Si sobra un espacio impar en total, el usuario pidió preferir fusión para ese hueco.
-  // Interpretación práctica: repartir pares sincro/xyz y, si queda 1, usar fusión.
-  if (restante % 2 === 1) {
-    const pares = restante - 1;
-    tomarEx(sincros, pares / 2);
-    tomarEx(xyz, pares / 2);
-    tomarEx(fusiones, 1);
-  } else {
-    tomarEx(sincros, sincroN);
-    tomarEx(xyz, xyzN);
-  }
-  // rellenos si algún tipo falta en el catálogo
+  if (o.incluirFusiones && extra.length < EXTRA_MAX) tomarEx(fusiones, Math.min(2, EXTRA_MAX - extra.length));
+  if (o.incluirRequiem && extra.length < EXTRA_MAX) tomarEx(requiem, Math.min(2, EXTRA_MAX - extra.length));
+  if (o.incluirHeaven && extra.length < EXTRA_MAX) tomarEx(heaven, Math.min(1, EXTRA_MAX - extra.length));
+
   if (extra.length < EXTRA_MAX) tomarEx(sincros, EXTRA_MAX - extra.length);
   if (extra.length < EXTRA_MAX) tomarEx(xyz, EXTRA_MAX - extra.length);
-  if (extra.length < EXTRA_MAX) tomarEx(fusiones, EXTRA_MAX - extra.length);
   if (extra.length < EXTRA_MAX) tomarEx(links, EXTRA_MAX - extra.length);
+  if (extra.length < EXTRA_MAX) tomarEx(fusiones, EXTRA_MAX - extra.length);
   if (extra.length < EXTRA_MAX) tomarEx(extraPool, EXTRA_MAX - extra.length);
+  if (extra.length < EXTRA_MAX) tomarEx(extraPoolAll.filter((c) => !esRequiem(c) && !esHeaven(c) && !esFusion(c)), EXTRA_MAX - extra.length);
 
+  // recorte/garantía de tamaño
+  const principalFinal = principal.slice(0, total);
   return {
     nombre: `Mazo aleatorio ${new Date().toLocaleDateString("es-ES")}`,
-    principal: barajar(principal),
+    principal: barajar(principalFinal),
     extra,
     fecha: new Date().toISOString(),
   };
 }
 
-/* ---------- importar / exportar ---------- */
 export function exportarMazo(principal: string[], extra: string[]): string {
   const lines: string[] = ["=== MAZO PRINCIPAL ==="];
   contar(principal).forEach((cant, n) => lines.push(`${n} x${cant}`));

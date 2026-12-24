@@ -19,6 +19,8 @@ import {
   getFavoritos,
   importarMazo,
   mazoAleatorio,
+  RANDOM_DECK_DEFAULTS,
+  type RandomDeckOpts,
   saveDecks,
   setActiveDeck,
   validarMazo,
@@ -44,6 +46,8 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
   const [pendiente, setPendiente] = useState<ReturnType<typeof importarMazo> | null>(null);
   const [detalle, setDetalle] = useState<Card | null>(null);
   const [completa, setCompleta] = useState<Card | null>(null);
+  const [showAleatorio, setShowAleatorio] = useState(false);
+  const [rand, setRand] = useState<RandomDeckOpts>({ ...RANDOM_DECK_DEFAULTS });
   const [menuColeccion, setMenuColeccion] = useState<{ card: Card; x: number; y: number } | null>(null);
 
   const lista = useMemo(
@@ -133,12 +137,70 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
     mostrar(`"${d.nombre}" es tu mazo activo.`);
   }
 
-  function generarAleatorio() {
-    const d = mazoAleatorio(catalogo);
+  function generarAleatorio(opts?: RandomDeckOpts) {
+    const d = mazoAleatorio(catalogo, opts ?? rand);
     setPrincipal([...d.principal]);
     setExtra([...d.extra]);
     setMazoNombre(d.nombre);
-    mostrar("Mazo aleatorio generado: 60 cartas y Extra Deck completo.");
+    setShowAleatorio(false);
+    mostrar(`Mazo aleatorio generado: ${d.principal.length} cartas principales y ${d.extra.length} en Extra Deck.`);
+  }
+
+  function setRandTotal(total: number) {
+    const t = Math.max(MAZO_MIN, Math.min(MAZO_MAX, total));
+    setRand((r) => {
+      const magias = Math.min(t, Math.max(0, r.magias));
+      const mons = t - magias;
+      return { ...r, total: t, magias, monNormales: Math.min(mons, r.monNormales) };
+    });
+  }
+  function setRandMagias(magias: number) {
+    setRand((r) => {
+      const m = Math.max(0, Math.min(r.total, magias));
+      const mons = r.total - m;
+      // scale spell subparts proportionally to new total m
+      const parts = [r.magCampo, r.magMixta, r.magMagica, r.magTrampa];
+      const sum = parts.reduce((a,b)=>a+b,0) || 1;
+      const scaled = parts.map((n)=>Math.round((n/sum)*m));
+      let rem = m - scaled.reduce((a,b)=>a+b,0);
+      for(let i=scaled.length-1;i>=0 && rem!==0;i--){ scaled[i]+= rem>0?1:-1; rem += rem>0?-1:1; }
+      return { ...r, magias: m, magCampo: scaled[0], magMixta: scaled[1], magMagica: scaled[2], magTrampa: scaled[3], monNormales: Math.min(mons, r.monNormales) };
+    });
+  }
+  function setSpellPart(key: 'magCampo'|'magMixta'|'magMagica'|'magTrampa', val: number) {
+    setRand((r) => {
+      const v = Math.max(0, Math.min(r.magias, Math.round(val)));
+      const keys: ('magCampo'|'magMixta'|'magMagica'|'magTrampa')[] = ['magCampo','magMixta','magMagica','magTrampa'];
+      const others = keys.filter(k=>k!==key);
+      let remaining = r.magias - v;
+      const next: any = { ...r, [key]: v };
+      const otherSum = others.reduce((a,k)=>a+(r[k] as number),0) || 1;
+      for(const k of others){
+        const share = Math.round(( (r[k] as number) / otherSum) * remaining);
+        next[k]=share;
+      }
+      // fix rounding
+      let cur = keys.reduce((a,k)=>a+(next[k] as number),0);
+      let i=0; while(cur !== r.magias && i<20){ const k=others[i%others.length]; next[k]=Math.max(0,(next[k] as number)+(r.magias-cur>0?1:-1)); cur = keys.reduce((a,kk)=>a+(next[kk] as number),0); i++; }
+      return next;
+    });
+  }
+  function setRandMonNormales(v: number){
+    setRand((r)=>{ const mons=r.total-r.magias; return { ...r, monNormales: Math.max(0, Math.min(mons, Math.round(v))) }; });
+  }
+  function setExtraPart(key:'extraXyz'|'extraSincro'|'extraLink', val:number){
+    setRand((r)=>{
+      const v=Math.max(0, Math.min(EXTRA_MAX, Math.round(val)));
+      const keys: ('extraXyz'|'extraSincro'|'extraLink')[]=['extraXyz','extraSincro','extraLink'];
+      const others=keys.filter(k=>k!==key);
+      const next:any={...r,[key]:v};
+      let remaining = EXTRA_MAX - v;
+      const otherSum = others.reduce((a,k)=>a+(r[k] as number),0) || 1;
+      for(const k of others){ next[k]=Math.round(((r[k] as number)/otherSum)*remaining); }
+      let cur = keys.reduce((a,k)=>a+(next[k] as number),0);
+      let i=0; while(cur !== EXTRA_MAX && i<20){ const k=others[i%others.length]; next[k]=Math.max(0,(next[k] as number)+(EXTRA_MAX-cur>0?1:-1)); cur = keys.reduce((a,kk)=>a+(next[kk] as number),0); i++; }
+      return next;
+    });
   }
 
   function ejecutarImportacion(r: ReturnType<typeof importarMazo>) {
@@ -358,9 +420,86 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                 <Btn variante="ghost" onClick={() => { setPrincipal([]); setExtra([]); setMazoNombre(""); }}>
                   Limpiar
                 </Btn>
-                <Btn variante="violet" onClick={generarAleatorio}>
-                  Mazo aleatorio
+                <Btn variante="violet" onClick={() => setShowAleatorio((v) => !v)}>
+                  {showAleatorio ? "Cerrar generador" : "Mazo aleatorio"}
                 </Btn>
+                {showAleatorio && (
+                  <div className="col-span-2 border-2 border-violet bg-ink p-3 space-y-3">
+                    <p className="font-ui text-[11px] uppercase tracking-widest text-violet">Generador aleatorio personalizable</p>
+
+                    <div>
+                      <div className="flex justify-between font-ui text-[11px] uppercase tracking-wider text-paper/70">
+                        <span>Total mazo principal: <b className="text-gold tabnum">{rand.total}</b></span>
+                        <span>40 - 60</span>
+                      </div>
+                      <input type="range" min={40} max={60} value={rand.total} onChange={(e)=>setRandTotal(Number(e.target.value))} className="w-full" />
+                      <div className="flex justify-between font-ui text-[10px] text-paper/50"><span>40</span><span>60</span></div>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between font-ui text-[11px] uppercase tracking-wider text-paper/70">
+                        <span>Magicas/Trampas: <b className="text-gold tabnum">{rand.magias}</b></span>
+                        <span>Monstruos: <b className="text-gold tabnum">{rand.total - rand.magias}</b></span>
+                      </div>
+                      <input type="range" min={0} max={rand.total} value={rand.magias} onChange={(e)=>setRandMagias(Number(e.target.value))} className="w-full" />
+                      <p className="font-ui text-[10px] text-paper/40">Mueve la barra: izquierda = mas monstruos, derecha = mas magicas.</p>
+                    </div>
+
+                    <div className="border border-ink3 p-2 space-y-2">
+                      <p className="font-ui text-[10px] uppercase tracking-widest text-paper/60">Division de magicas ({rand.magias})</p>
+                      {([['magCampo','Campo'],['magMixta','Mixta'],['magMagica','Magica'],['magTrampa','Trampa']] as const).map(([k,label])=> (
+                        <label key={k} className="block">
+                          <div className="flex justify-between font-ui text-[10px] uppercase text-paper/60"><span>{label}</span><span className="tabnum">{(rand as any)[k]}</span></div>
+                          <input type="range" min={0} max={rand.magias} value={(rand as any)[k]} onChange={(e)=>setSpellPart(k as any, Number(e.target.value))} className="w-full" />
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="border border-ink3 p-2 space-y-2">
+                      <p className="font-ui text-[10px] uppercase tracking-widest text-paper/60">Division de monstruos ({rand.total - rand.magias})</p>
+                      <label className="block">
+                        <div className="flex justify-between font-ui text-[10px] uppercase text-paper/60"><span>Normales</span><span className="tabnum">{rand.monNormales}</span></div>
+                        <input type="range" min={0} max={Math.max(0, rand.total-rand.magias)} value={rand.monNormales} onChange={(e)=>setRandMonNormales(Number(e.target.value))} className="w-full" />
+                      </label>
+                      <div className="flex justify-between font-ui text-[10px] uppercase text-paper/60"><span>Cantantes</span><span className="tabnum">{Math.max(0, rand.total-rand.magias-rand.monNormales)}</span></div>
+                    </div>
+
+                    <div>
+                      <p className="font-ui text-[10px] uppercase tracking-widest text-paper/60 mb-1">Pendulos</p>
+                      <div className="flex flex-wrap gap-2">
+                        {([['pocos','Pocos pendulos'],['normales','Normales pendulo'],['muchos','Muchos pendulos']] as const).map(([v,label])=> (
+                          <button key={v} onClick={()=>setRand(r=>({...r, pendulos:v}))} className={`border-2 px-2 py-1 font-ui text-[10px] uppercase tracking-wider ${rand.pendulos===v? 'border-gold bg-gold text-ink':'border-ink3 text-paper/70 hover:border-gold'}`}>{label}</button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="border border-ink3 p-2 space-y-2">
+                      <p className="font-ui text-[10px] uppercase tracking-widest text-paper/60">Extra Deck ({EXTRA_MAX})</p>
+                      {([['extraXyz','XYZ'],['extraSincro','Sincro'],['extraLink','Link']] as const).map(([k,label])=> (
+                        <label key={k} className="block">
+                          <div className="flex justify-between font-ui text-[10px] uppercase text-paper/60"><span>{label}</span><span className="tabnum">{(rand as any)[k]}</span></div>
+                          <input type="range" min={0} max={EXTRA_MAX} value={(rand as any)[k]} onChange={(e)=>setExtraPart(k as any, Number(e.target.value))} className="w-full" />
+                        </label>
+                      ))}
+                      <p className="font-ui text-[10px] text-paper/40">Las barritas reparten los 15 huecos entre XYZ/Sincro/Link.</p>
+                    </div>
+
+                    <div className="space-y-2">
+                      <p className="font-ui text-[10px] uppercase tracking-widest text-paper/60">Incluir tipos especiales</p>
+                      <label className="flex items-start gap-2 font-ui text-[10px] uppercase tracking-wider text-paper/70"><input type="checkbox" checked={rand.incluirGemini} onChange={(e)=>setRand(r=>({...r,incluirGemini:e.target.checked}))} /><span>Gemini <span className="text-paper/40 normal-case">(pueden necesitar efecto/condicion para usarse bien)</span></span></label>
+                      <label className="flex items-start gap-2 font-ui text-[10px] uppercase tracking-wider text-paper/70"><input type="checkbox" checked={rand.incluirRequiem} onChange={(e)=>setRand(r=>({...r,incluirRequiem:e.target.checked}))} /><span>Requiem <span className="text-tinta normal-case">(invocacion especial dificil; ver info de la carta)</span></span></label>
+                      <label className="flex items-start gap-2 font-ui text-[10px] uppercase tracking-wider text-paper/70"><input type="checkbox" checked={rand.incluirFusiones} onChange={(e)=>setRand(r=>({...r,incluirFusiones:e.target.checked}))} /><span>Fusiones <span className="text-paper/40 normal-case">(requieren materiales/condicion; ver info)</span></span></label>
+                      <label className="flex items-start gap-2 font-ui text-[10px] uppercase tracking-wider text-paper/70"><input type="checkbox" checked={rand.incluirHeaven} onChange={(e)=>setRand(r=>({...r,incluirHeaven:e.target.checked}))} /><span>Heaven <span className="text-tinta normal-case">(invocacion especial muy especifica; ver info de la carta)</span></span></label>
+                      <p className="font-ui text-[10px] text-paper/45 normal-case">Para mas informacion de como invocar/usar una carta, haz click en su imagen y revisa su info.</p>
+                      <p className="font-ui text-[10px] text-gold/70 normal-case">Nota: las cartas de Parte 0 nunca se incluyen en mazos aleatorios.</p>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <Btn variante="violet" onClick={() => generarAleatorio(rand)}>Generar con esta config</Btn>
+                      <Btn variante="ghost" onClick={() => setRand({ ...RANDOM_DECK_DEFAULTS })}>Reset</Btn>
+                    </div>
+                  </div>
+                )}
                 <Btn variante="ghost" onClick={() => setModal("exportar")}>
                   📤 Exportar
                 </Btn>
