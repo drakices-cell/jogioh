@@ -234,6 +234,9 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
       equipo2: e2,
       practica: false,
       pedirPermisoRobo,
+      usarReloj,
+      minutosPorTurno,
+      minutosTotales,
     });
     ir("#/game");
   }
@@ -426,7 +429,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
               </b>
             </span>
             <span>Efectos: solo texto, todo manual</span>
-            <span className="ml-auto">v0.19 beta</span>
+            <span className="ml-auto">v0.20 beta</span>
           </div>
         </section>
       </div>
@@ -778,6 +781,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
     </div>
   );
 }
+
 
 
 
