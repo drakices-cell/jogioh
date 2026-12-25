@@ -16,10 +16,6 @@ export type SalaConfig = {
   nombresLocales?: [string, string];
   /** Si está activo, robar carta pide permiso al rival/operador. */
   pedirPermisoRobo?: boolean;
-  /** Temporizador opcional de partida. */
-  usarReloj?: boolean;
-  minutosPorTurno?: number;
-  minutosTotales?: number;
 };
 
 let cfg: SalaConfig | null = null;

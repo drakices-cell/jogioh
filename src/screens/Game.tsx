@@ -63,23 +63,10 @@ function crearJugador(id: string, equipo: 1 | 2 | null, deck: Deck | null, catal
 }
 
 
-function fmtReloj(ms: number): string {
-  const total = Math.max(0, Math.ceil(ms / 1000));
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
-
 function crearPartida(catalogo: Card[]): Partida {
   const cfg = getSala()!;
   const deck = getActiveDeck();
   const jugadores: Record<string, Jugador> = {};
-  const usarReloj = !!cfg.usarReloj;
-  const minutosTurno = Math.max(0, Math.min(60, Number(cfg.minutosPorTurno ?? 2)));
-  const minutosTotal = Math.max(1, Math.min(180, Number((cfg as any).minutosTotales ?? 25)));
-  const tiempoTurnoMs = minutosTurno * 60 * 1000;
-  const tiempoTotalBase = minutosTotal * 60 * 1000;
-  const tiempoTotalMs: Record<string, number> = {};
   cfg.orden.forEach((id, i) => {
     const equipo = cfg.modo === "1v1" ? null : cfg.equipo1.includes(id) ? 1 : 2;
     const mazoLocal = cfg.local ? cfg.decksLocales?.[i] || null : null;
@@ -88,7 +75,6 @@ function crearPartida(catalogo: Card[]): Partida {
     jugadores[id] = crearJugador(id, equipo, mazo, catalogoJug);
     if (cfg.local && cfg.nombresLocales?.[i]) jugadores[id].nombre = cfg.nombresLocales[i];
     if (cfg.modo === "1v1") jugadores[id].lp = 8000;
-    tiempoTotalMs[id] = tiempoTotalBase;
   });
   return {
     modo: cfg.modo,
@@ -101,11 +87,6 @@ function crearPartida(catalogo: Card[]): Partida {
     teamLP: { 1: cfg.modo === "2v2" ? 16000 : 0, 2: cfg.modo === "2v2" ? 16000 : 0 },
     jugadores,
     iniciada: true,
-    usarReloj,
-    tiempoTotalMs,
-    tiempoTurnoMs,
-    turnoDe: cfg.orden[0] || "",
-    relojActivo: usarReloj,
   };
 }
 
@@ -131,10 +112,6 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   const [logMovil, setLogMovil] = useState(false);
   const [verReglas, setVerReglas] = useState(false);
   const [lpGolpe, setLpGolpe] = useState(0);
-  const [tick, setTick] = useState(0);
-  const ultimoTickRef = useRef<number>(Date.now());
-  const perdidoPorTiempoRef = useRef<string>("");
-
   const esLocal = !!cfg?.local;
   // En modo local el "yo" es quien tiene el turno; el operador mueve por ambos.
   const yoId = esLocal && partida ? partida.orden[partida.turno] : cfg?.nombre || "";
@@ -519,26 +496,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         setP((p) => {
           p.turno = msg.turno;
           p.primeraRonda = msg.primeraRonda;
-          p.turnoDe = p.orden[p.turno] || p.turnoDe;
-          p.tiempoTurnoMs = (2 * 60 * 1000);
-          p.relojActivo = true;
-          if (msg.tiempoTotalMs) p.tiempoTotalMs = { ...p.tiempoTotalMs, ...msg.tiempoTotalMs };
         });
-        break;
-      }
-      case "tiempo": {
-        setP((p) => {
-          if (msg.turnoDe) p.turnoDe = msg.turnoDe;
-          if (typeof msg.tiempoTurnoMs === "number") p.tiempoTurnoMs = msg.tiempoTurnoMs;
-          if (msg.tiempoTotalMs) p.tiempoTotalMs = { ...p.tiempoTotalMs, ...msg.tiempoTotalMs };
-          if (typeof msg.relojActivo === "boolean") p.relojActivo = msg.relojActivo;
-          if (msg.perdedorTiempo) p.perdedorTiempo = msg.perdedorTiempo;
-        });
-        if (msg.perdedorTiempo && !ref.current?.perdedorTiempo) {
-          const nom = ref.current?.jugadores[msg.perdedorTiempo]?.nombre || msg.perdedorTiempo;
-          setAviso(`${nom} perdió por tiempo.`);
-          setLog((l) => [...l, { hora: horaAhora(), jugador: "Sistema", accion: "sistema", datos: {}, texto: `${nom} perdió por tiempo.`, rel: "sistema" }]);
-        }
         break;
       }
       case "pedirRobo": {
@@ -580,10 +538,6 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
 
   /* ---------------- emisión ---------------- */
   function hacer(accion: string, datos: any, fn: (p: Partida) => void) {
-    if (ref.current?.perdedorTiempo) {
-      notificar("La partida terminó por tiempo.");
-      return;
-    }
     setP(fn);
     const yo = ref.current!.jugadores[yoId];
     const texto = formatearAccion(yo.nombre, accion, datos);
@@ -645,54 +599,9 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   }
 
 
-  useEffect(() => { ultimoTickRef.current = Date.now(); }, [partida?.turnoDe]);
+  
 
-  useEffect(() => {
-    if (!partida || !partida.usarReloj || !partida.relojActivo || partida.perdedorTiempo) return;
-    const id = window.setInterval(() => setTick((x) => x + 1), 1000);
-    return () => window.clearInterval(id);
-  }, [partida?.usarReloj, partida?.relojActivo, partida?.perdedorTiempo, !!partida]);
 
-  useEffect(() => {
-    if (!partida || !partida.usarReloj || !partida.relojActivo || partida.perdedorTiempo) return;
-    const ahora = Date.now();
-    const delta = Math.min(5000, Math.max(0, ahora - (ultimoTickRef.current || ahora)));
-    ultimoTickRef.current = ahora;
-    if (delta <= 0) return;
-    const actor = partida.turnoDe || partida.orden[partida.turno];
-    if (!actor) return;
-    const esArbitro = esLocal || cfg?.creador === yoId || (!!cfg?.practica && cfg?.nombre === yoId);
-    const turnoLimiteMs = (Math.max(0, Number(cfg?.minutosPorTurno ?? 2)) * 60 * 1000);
-    setP((p) => {
-      if (!p.usarReloj || !p.relojActivo || p.perdedorTiempo) return;
-      const a = p.turnoDe || p.orden[p.turno];
-      if (!a) return;
-      if (turnoLimiteMs > 0) p.tiempoTurnoMs = Math.max(0, p.tiempoTurnoMs - delta);
-      p.tiempoTotalMs[a] = Math.max(0, (p.tiempoTotalMs[a] ?? 0) - delta);
-      const sinTiempoTurno = turnoLimiteMs > 0 && p.tiempoTurnoMs <= 0;
-      const sinTiempoTotal = (p.tiempoTotalMs[a] ?? 0) <= 0;
-      if (sinTiempoTotal || sinTiempoTurno) {
-        p.perdedorTiempo = a;
-        p.relojActivo = false;
-      }
-    });
-    window.setTimeout(() => {
-      const p = ref.current;
-      if (!p) return;
-      if (esArbitro) {
-        if (p.perdedorTiempo && perdidoPorTiempoRef.current !== p.perdedorTiempo) {
-          perdidoPorTiempoRef.current = p.perdedorTiempo;
-          const nom = p.jugadores[p.perdedorTiempo]?.nombre || p.perdedorTiempo;
-          const texto = nom + " perdio por tiempo.";
-          setLog((l) => [...l, { hora: horaAhora(), jugador: "Sistema", accion: "sistema", datos: {}, texto, rel: "sistema" }]);
-          setAviso(texto);
-          emit({ tipo: "tiempo", turnoDe: p.turnoDe, tiempoTurnoMs: p.tiempoTurnoMs, tiempoTotalMs: p.tiempoTotalMs, relojActivo: p.relojActivo, perdedorTiempo: p.perdedorTiempo, pid: String(Math.random()) });
-        } else if (!p.perdedorTiempo && Math.random() < 0.25) {
-          emit({ tipo: "tiempo", turnoDe: p.turnoDe, tiempoTurnoMs: p.tiempoTurnoMs, tiempoTotalMs: p.tiempoTotalMs, relojActivo: p.relojActivo, pid: String(Math.random()) });
-        }
-      }
-    }, 0);
-  }, [tick, partida?.turnoDe, partida?.turno, partida?.usarReloj, partida?.relojActivo, partida?.perdedorTiempo, esLocal, cfg?.creador, cfg?.practica, cfg?.nombre, cfg?.minutosPorTurno, yoId]);
   // Reparto inicial: se hace ya dentro de la partida, no al crear el estado,
   // para que el mensaje llegue con la sala formada y el rival vea la mano.
   function repartirInicial() {
@@ -994,9 +903,6 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     const segundaVuelta = !partida.primeraRonda;
     hacer("terminarTurno", {}, (p) => {
       p.turno = n;
-      p.turnoDe = p.orden[n] || p.turnoDe;
-      const turnoMs = Math.max(0, Number((cfg as any)?.minutosPorTurno ?? 2)) * 60 * 1000;
-      if (p.usarReloj) { p.tiempoTurnoMs = turnoMs; p.relojActivo = true; }
       p.jugadores[yoId].fase = 1;
       const sig = p.jugadores[p.orden[n]];
       if (sig) {
@@ -1006,7 +912,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       if (p.primeraRonda) p.primeraRonda = false;
     });
     void segundaVuelta;
-    emit({ tipo: "turno", turno: n, primeraRonda: false, turnoDe: ref.current?.orden[n] || "", tiempoTurnoMs: ref.current?.tiempoTurnoMs ?? 0, tiempoTotalMs: ref.current?.tiempoTotalMs || {}, usarReloj: !!ref.current?.usarReloj, relojActivo: !!ref.current?.relojActivo });
+    emit({ tipo: "turno", turno: n, primeraRonda: false });
     if (esLocal) {
       setSel(null);
       setModal(null);
@@ -1272,18 +1178,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       >
         {faseTexto}
       </span>
-      {partida.usarReloj ? (
-        <>
-          <span className="border border-ink3 px-2 py-1 font-ui text-[10px] uppercase tracking-widest text-paper/70" title="Tiempo total restante del jugador en turno">
-            Total: <b className="tabnum text-gold">{fmtReloj((partida.tiempoTotalMs[partida.turnoDe || partida.orden[partida.turno]] ?? 0))}</b>
-          </span>
-          <span className={`border px-2 py-1 font-ui text-[10px] uppercase tracking-widest ${(Math.max(0, Number(cfg?.minutosPorTurno ?? 2)) * 60 * 1000) > 0 && partida.tiempoTurnoMs <= 30000 ? "border-tinta text-tinta" : "border-ink3 text-paper/70"}`} title="Tiempo restante de esta jugada/turno">
-            Turno: <b className="tabnum">{(Math.max(0, Number(cfg?.minutosPorTurno ?? 2)) * 60 * 1000) > 0 ? fmtReloj(partida.tiempoTurnoMs) : "SIN LIMITE"}</b>
-          </span>
-        </>
-      ) : (
-        <span className="border border-ink3 px-2 py-1 font-ui text-[10px] uppercase tracking-widest text-paper/50">Sin temporizador</span>
-      )}
+
       <span className="font-ui text-[10px] uppercase tracking-widest text-paper/40">
         {esLocal
           ? `modo local · turno ${yoId}`
