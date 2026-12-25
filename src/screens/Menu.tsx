@@ -30,6 +30,9 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
   const [verAdmin, setVerAdmin] = useState(() => localStorage.getItem("jogioh_admin") === "1");
   const [red, setRed] = useState(netEstado().mode);
   const [pedirPermisoRobo, setPedirPermisoRobo] = useState(false);
+  const [usarReloj, setUsarReloj] = useState(false);
+  const [minutosPorTurno, setMinutosPorTurno] = useState(2);
+  const [minutosTotales, setMinutosTotales] = useState(25);
   const [verReglas, setVerReglas] = useState(false);
   const jugadoresRef = useRef<string[]>([]);
   const equiposRef = useRef(equipos);
@@ -84,6 +87,9 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
             equipo2: m.equipo2,
             practica: false,
             pedirPermisoRobo: !!m.pedirPermisoRobo,
+            usarReloj: !!m.usarReloj,
+            minutosPorTurno: typeof m.minutosPorTurno === "number" ? m.minutosPorTurno : 2,
+            minutosTotales: typeof m.minutosTotales === "number" ? m.minutosTotales : 25,
           });
           ir("#/game");
         } else if (m.tipo === "equipoUpdate") {
@@ -148,10 +154,11 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
 
   function practicar() {
     if (!asegurar()) return;
+    salirDeSala();
     const yo = nombreJug.trim();
     setSala({
       modo,
-      codigo: "PRÁCTICA",
+      codigo: "PRACTICA",
       nombre: yo,
       esCreador: true,
       creador: yo,
@@ -159,6 +166,10 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
       equipo1: modo === "2v2" ? [yo] : [yo],
       equipo2: [],
       practica: true,
+      pedirPermisoRobo,
+      usarReloj,
+      minutosPorTurno,
+      minutosTotales,
     });
     ir("#/game");
   }
@@ -183,6 +194,9 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
       decksLocales: [mazoLocalA, mazoLocalB],
       nombresLocales: [mazoLocalA.nombre, mazoLocalB.nombre],
       pedirPermisoRobo,
+      usarReloj,
+      minutosPorTurno,
+      minutosTotales,
     });
     ir("#/game");
   }
@@ -208,7 +222,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
       // Orden alterno: E1, E2, E1, E2. Empieza el primero del Equipo 1.
       orden = [e1[0], e2[0], e1[1], e2[1]].filter(Boolean);
     }
-    enviar({ tipo: "iniciar", modo, orden, equipo1: e1, equipo2: e2, creador: yo, pedirPermisoRobo });
+    enviar({ tipo: "iniciar", modo, orden, equipo1: e1, equipo2: e2, creador: yo, pedirPermisoRobo, usarReloj, minutosPorTurno, minutosTotales });
     setSala({
       modo,
       codigo,
@@ -412,7 +426,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
               </b>
             </span>
             <span>Efectos: solo texto, todo manual</span>
-            <span className="ml-auto">v0.18 beta</span>
+            <span className="ml-auto">v0.19 beta</span>
           </div>
         </section>
       </div>
@@ -473,6 +487,25 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
               <input type="checkbox" checked={pedirPermisoRobo} onChange={(e) => setPedirPermisoRobo(e.target.checked)} className="mt-0.5" />
               <span>Pedir permiso al otro jugador antes de robar carta (modo controlado)</span>
             </label>
+            <div className="border-2 border-ink3 bg-ink/60 p-3 space-y-3">
+              <label className="flex items-start gap-3 font-ui text-xs uppercase tracking-wider text-paper/80">
+                <input type="checkbox" checked={usarReloj} onChange={(e) => setUsarReloj(e.target.checked)} className="mt-0.5" />
+                <span>Usar temporizador</span>
+              </label>
+              {usarReloj && (
+                <div className="grid gap-3 sm:grid-cols-2 pl-6">
+                  <label className="block">
+                    <span className="font-ui text-[10px] uppercase tracking-widest text-paper/60">Minutos totales por jugador</span>
+                    <input type="number" min={1} max={180} value={minutosTotales} onChange={(e)=>setMinutosTotales(Math.max(1, Math.min(180, parseInt(e.target.value||"1",10)||1)))} className="mt-1 w-full border-2 border-ink3 bg-ink px-2 py-1.5 font-ui text-sm text-paper outline-none focus:border-gold" />
+                  </label>
+                  <label className="block">
+                    <span className="font-ui text-[10px] uppercase tracking-widest text-paper/60">Minutos por turno (0 = sin limite por turno)</span>
+                    <input type="number" min={0} max={60} value={minutosPorTurno} onChange={(e)=>setMinutosPorTurno(Math.max(0, Math.min(60, parseInt(e.target.value||"0",10)||0)))} className="mt-1 w-full border-2 border-ink3 bg-ink px-2 py-1.5 font-ui text-sm text-paper outline-none focus:border-gold" />
+                  </label>
+                  <p className="sm:col-span-2 font-ui text-[10px] text-paper/45 normal-case">Si desactivas el temporizador, la partida no tendra limite de tiempo.</p>
+                </div>
+              )}
+            </div>
             <div className="flex flex-wrap gap-2 border-t border-ink3 pt-3">
               <Btn onClick={iniciarLocal}>Comenzar partida local</Btn>
               <Btn variante="ghost" onClick={() => ir("#/deckbuilder")}>
@@ -531,6 +564,25 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
               <input type="checkbox" checked={pedirPermisoRobo} onChange={(e) => setPedirPermisoRobo(e.target.checked)} className="mt-0.5" />
               <span>Pedir permiso al rival antes de robar carta (modo controlado)</span>
             </label>
+            <div className="border-2 border-ink3 bg-ink/60 p-3 space-y-3">
+              <label className="flex items-start gap-3 font-ui text-xs uppercase tracking-wider text-paper/80">
+                <input type="checkbox" checked={usarReloj} onChange={(e) => setUsarReloj(e.target.checked)} className="mt-0.5" />
+                <span>Usar temporizador</span>
+              </label>
+              {usarReloj && (
+                <div className="grid gap-3 sm:grid-cols-2 pl-6">
+                  <label className="block">
+                    <span className="font-ui text-[10px] uppercase tracking-widest text-paper/60">Minutos totales por jugador</span>
+                    <input type="number" min={1} max={180} value={minutosTotales} onChange={(e)=>setMinutosTotales(Math.max(1, Math.min(180, parseInt(e.target.value||"1",10)||1)))} className="mt-1 w-full border-2 border-ink3 bg-ink px-2 py-1.5 font-ui text-sm text-paper outline-none focus:border-gold" />
+                  </label>
+                  <label className="block">
+                    <span className="font-ui text-[10px] uppercase tracking-widest text-paper/60">Minutos por turno (0 = sin limite por turno)</span>
+                    <input type="number" min={0} max={60} value={minutosPorTurno} onChange={(e)=>setMinutosPorTurno(Math.max(0, Math.min(60, parseInt(e.target.value||"0",10)||0)))} className="mt-1 w-full border-2 border-ink3 bg-ink px-2 py-1.5 font-ui text-sm text-paper outline-none focus:border-gold" />
+                  </label>
+                  <p className="sm:col-span-2 font-ui text-[10px] text-paper/45 normal-case">Si desactivas el temporizador, la partida no tendra limite de tiempo.</p>
+                </div>
+              )}
+            </div>
             <div className="border-t border-ink3 pt-3">
               <Btn variante="ghost" onClick={practicar}>
                 Practicar solo (sin conexión)
@@ -726,6 +778,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
     </div>
   );
 }
+
 
 
 

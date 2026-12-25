@@ -62,8 +62,6 @@ function crearJugador(id: string, equipo: 1 | 2 | null, deck: Deck | null, catal
   };
 }
 
-const TIEMPO_TOTAL_MS = 25 * 60 * 1000;
-const TIEMPO_TURNO_MS = 2 * 60 * 1000;
 
 function fmtReloj(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
@@ -76,6 +74,11 @@ function crearPartida(catalogo: Card[]): Partida {
   const cfg = getSala()!;
   const deck = getActiveDeck();
   const jugadores: Record<string, Jugador> = {};
+  const usarReloj = !!cfg.usarReloj;
+  const minutosTurno = Math.max(0, Math.min(60, Number(cfg.minutosPorTurno ?? 2)));
+  const minutosTotal = Math.max(1, Math.min(180, Number((cfg as any).minutosTotales ?? 25)));
+  const tiempoTurnoMs = minutosTurno * 60 * 1000;
+  const tiempoTotalBase = minutosTotal * 60 * 1000;
   const tiempoTotalMs: Record<string, number> = {};
   cfg.orden.forEach((id, i) => {
     const equipo = cfg.modo === "1v1" ? null : cfg.equipo1.includes(id) ? 1 : 2;
@@ -85,7 +88,7 @@ function crearPartida(catalogo: Card[]): Partida {
     jugadores[id] = crearJugador(id, equipo, mazo, catalogoJug);
     if (cfg.local && cfg.nombresLocales?.[i]) jugadores[id].nombre = cfg.nombresLocales[i];
     if (cfg.modo === "1v1") jugadores[id].lp = 8000;
-    tiempoTotalMs[id] = TIEMPO_TOTAL_MS;
+    tiempoTotalMs[id] = tiempoTotalBase;
   });
   return {
     modo: cfg.modo,
@@ -98,10 +101,11 @@ function crearPartida(catalogo: Card[]): Partida {
     teamLP: { 1: cfg.modo === "2v2" ? 16000 : 0, 2: cfg.modo === "2v2" ? 16000 : 0 },
     jugadores,
     iniciada: true,
+    usarReloj,
     tiempoTotalMs,
-    tiempoTurnoMs: TIEMPO_TURNO_MS,
+    tiempoTurnoMs,
     turnoDe: cfg.orden[0] || "",
-    relojActivo: true,
+    relojActivo: usarReloj,
   };
 }
 
@@ -516,7 +520,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           p.turno = msg.turno;
           p.primeraRonda = msg.primeraRonda;
           p.turnoDe = p.orden[p.turno] || p.turnoDe;
-          p.tiempoTurnoMs = TIEMPO_TURNO_MS;
+          p.tiempoTurnoMs = (2 * 60 * 1000);
           p.relojActivo = true;
           if (msg.tiempoTotalMs) p.tiempoTotalMs = { ...p.tiempoTotalMs, ...msg.tiempoTotalMs };
         });
@@ -644,13 +648,13 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   useEffect(() => { ultimoTickRef.current = Date.now(); }, [partida?.turnoDe]);
 
   useEffect(() => {
-    if (!partida || !partida.relojActivo || partida.perdedorTiempo) return;
+    if (!partida || !partida.usarReloj || !partida.relojActivo || partida.perdedorTiempo) return;
     const id = window.setInterval(() => setTick((x) => x + 1), 1000);
     return () => window.clearInterval(id);
-  }, [partida?.relojActivo, partida?.perdedorTiempo, !!partida]);
+  }, [partida?.usarReloj, partida?.relojActivo, partida?.perdedorTiempo, !!partida]);
 
   useEffect(() => {
-    if (!partida || !partida.relojActivo || partida.perdedorTiempo) return;
+    if (!partida || !partida.usarReloj || !partida.relojActivo || partida.perdedorTiempo) return;
     const ahora = Date.now();
     const delta = Math.min(5000, Math.max(0, ahora - (ultimoTickRef.current || ahora)));
     ultimoTickRef.current = ahora;
@@ -658,13 +662,16 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     const actor = partida.turnoDe || partida.orden[partida.turno];
     if (!actor) return;
     const esArbitro = esLocal || cfg?.creador === yoId || (!!cfg?.practica && cfg?.nombre === yoId);
+    const turnoLimiteMs = (Math.max(0, Number(cfg?.minutosPorTurno ?? 2)) * 60 * 1000);
     setP((p) => {
-      if (!p.relojActivo || p.perdedorTiempo) return;
+      if (!p.usarReloj || !p.relojActivo || p.perdedorTiempo) return;
       const a = p.turnoDe || p.orden[p.turno];
       if (!a) return;
-      p.tiempoTurnoMs = Math.max(0, p.tiempoTurnoMs - delta);
-      p.tiempoTotalMs[a] = Math.max(0, (p.tiempoTotalMs[a] ?? TIEMPO_TOTAL_MS) - delta);
-      if ((p.tiempoTotalMs[a] ?? 0) <= 0 || p.tiempoTurnoMs <= 0) {
+      if (turnoLimiteMs > 0) p.tiempoTurnoMs = Math.max(0, p.tiempoTurnoMs - delta);
+      p.tiempoTotalMs[a] = Math.max(0, (p.tiempoTotalMs[a] ?? 0) - delta);
+      const sinTiempoTurno = turnoLimiteMs > 0 && p.tiempoTurnoMs <= 0;
+      const sinTiempoTotal = (p.tiempoTotalMs[a] ?? 0) <= 0;
+      if (sinTiempoTotal || sinTiempoTurno) {
         p.perdedorTiempo = a;
         p.relojActivo = false;
       }
@@ -685,7 +692,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         }
       }
     }, 0);
-  }, [tick, partida?.turnoDe, partida?.turno, partida?.relojActivo, partida?.perdedorTiempo, esLocal, cfg?.creador, cfg?.practica, cfg?.nombre, yoId]);
+  }, [tick, partida?.turnoDe, partida?.turno, partida?.usarReloj, partida?.relojActivo, partida?.perdedorTiempo, esLocal, cfg?.creador, cfg?.practica, cfg?.nombre, cfg?.minutosPorTurno, yoId]);
   // Reparto inicial: se hace ya dentro de la partida, no al crear el estado,
   // para que el mensaje llegue con la sala formada y el rival vea la mano.
   function repartirInicial() {
@@ -988,8 +995,8 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     hacer("terminarTurno", {}, (p) => {
       p.turno = n;
       p.turnoDe = p.orden[n] || p.turnoDe;
-      p.tiempoTurnoMs = TIEMPO_TURNO_MS;
-      p.relojActivo = true;
+      const turnoMs = Math.max(0, Number((cfg as any)?.minutosPorTurno ?? 2)) * 60 * 1000;
+      if (p.usarReloj) { p.tiempoTurnoMs = turnoMs; p.relojActivo = true; }
       p.jugadores[yoId].fase = 1;
       const sig = p.jugadores[p.orden[n]];
       if (sig) {
@@ -999,7 +1006,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       if (p.primeraRonda) p.primeraRonda = false;
     });
     void segundaVuelta;
-    emit({ tipo: "turno", turno: n, primeraRonda: false, turnoDe: ref.current?.orden[n] || "", tiempoTurnoMs: TIEMPO_TURNO_MS, tiempoTotalMs: ref.current?.tiempoTotalMs || {} });
+    emit({ tipo: "turno", turno: n, primeraRonda: false, turnoDe: ref.current?.orden[n] || "", tiempoTurnoMs: ref.current?.tiempoTurnoMs ?? 0, tiempoTotalMs: ref.current?.tiempoTotalMs || {}, usarReloj: !!ref.current?.usarReloj, relojActivo: !!ref.current?.relojActivo });
     if (esLocal) {
       setSel(null);
       setModal(null);
@@ -1265,12 +1272,18 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       >
         {faseTexto}
       </span>
-      <span className="border border-ink3 px-2 py-1 font-ui text-[10px] uppercase tracking-widest text-paper/70" title="Tiempo total restante del jugador en turno">
-        Total: <b className="tabnum text-gold">{fmtReloj((partida.tiempoTotalMs[partida.turnoDe || partida.orden[partida.turno]] ?? TIEMPO_TOTAL_MS))}</b>
-      </span>
-      <span className={`border px-2 py-1 font-ui text-[10px] uppercase tracking-widest ${partida.tiempoTurnoMs <= 30000 ? "border-tinta text-tinta" : "border-ink3 text-paper/70"}`} title="Tiempo restante de esta jugada/turno">
-        Turno: <b className="tabnum">{fmtReloj(partida.tiempoTurnoMs)}</b>
-      </span>
+      {partida.usarReloj ? (
+        <>
+          <span className="border border-ink3 px-2 py-1 font-ui text-[10px] uppercase tracking-widest text-paper/70" title="Tiempo total restante del jugador en turno">
+            Total: <b className="tabnum text-gold">{fmtReloj((partida.tiempoTotalMs[partida.turnoDe || partida.orden[partida.turno]] ?? 0))}</b>
+          </span>
+          <span className={`border px-2 py-1 font-ui text-[10px] uppercase tracking-widest ${(Math.max(0, Number(cfg?.minutosPorTurno ?? 2)) * 60 * 1000) > 0 && partida.tiempoTurnoMs <= 30000 ? "border-tinta text-tinta" : "border-ink3 text-paper/70"}`} title="Tiempo restante de esta jugada/turno">
+            Turno: <b className="tabnum">{(Math.max(0, Number(cfg?.minutosPorTurno ?? 2)) * 60 * 1000) > 0 ? fmtReloj(partida.tiempoTurnoMs) : "SIN LIMITE"}</b>
+          </span>
+        </>
+      ) : (
+        <span className="border border-ink3 px-2 py-1 font-ui text-[10px] uppercase tracking-widest text-paper/50">Sin temporizador</span>
+      )}
       <span className="font-ui text-[10px] uppercase tracking-widest text-paper/40">
         {esLocal
           ? `modo local · turno ${yoId}`
@@ -1945,45 +1958,54 @@ function ContenidoModal({
   if (modal.t === "lp") {
     const esEquipo = partida.modo === "2v2";
     const actual = esEquipo ? partida.teamLP[yo.equipo] : yo.lp;
+    const delta = Math.max(0, parseInt(valor || "0", 10) || 0);
     return (
       <div className="space-y-4">
         <p className="font-ui text-sm uppercase tracking-wider text-paper/70">
           {esEquipo ? `LP del Equipo ${yo.equipo}` : "Tus LP"}:{" "}
-          <b className="text-gold tabnum">{actual}</b> — introduce la cantidad a sumar (positiva) o restar
-          (negativa).
+          <b className="text-gold tabnum">{actual}</b>
+        </p>
+        <p className="font-ui text-[11px] uppercase tracking-wider text-paper/50">
+          Escribe la cantidad y elige si la quieres restar o sumar.
         </p>
         <input
           autoFocus
           type="number"
+          min={0}
           value={valor}
-          onChange={(e) => setValor(e.target.value)}
-          placeholder="-2800"
+          onChange={(e) => setValor(e.target.value.replace(/[^0-9]/g, ""))}
+          placeholder="1000"
           className="w-56 border-2 border-ink3 bg-ink px-3 py-2 font-display text-3xl tabnum text-gold outline-none focus:border-gold"
         />
         <div className="flex flex-wrap gap-2">
-          {[-2000, -1000, -500, 500, 1000, 2000].map((d) => (
+          {[500, 1000, 2000].map((d) => (
             <button
               key={d}
-              onClick={() => setValor(String((parseInt(valor || "0", 10) || 0) + d))}
+              onClick={() => setValor(String(d))}
               className="border-2 border-ink3 px-2 py-1 font-ui text-sm tabnum text-paper/80 hover:border-gold hover:text-gold"
             >
-              {d > 0 ? `+${d}` : d}
+              {d}
             </button>
           ))}
         </div>
-        <div className="flex gap-2">
-          <Btn
-            onClick={() => {
-              const v = parseInt(valor, 10);
-              if (Number.isNaN(v) || v === 0) return;
-              onLP(v);
-            }}
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            disabled={delta <= 0}
+            onClick={() => { if (delta > 0) onLP(-delta); }}
+            className="border-2 border-tinta bg-tinta/10 px-4 py-3 font-ui text-sm uppercase tracking-wider text-tinta hover:bg-tinta hover:text-paper disabled:opacity-40"
           >
-            Aplicar
-          </Btn>
-          <Btn variante="ghost" onClick={onCerrar}>
-            Cancelar
-          </Btn>
+            - Restar LP
+          </button>
+          <button
+            disabled={delta <= 0}
+            onClick={() => { if (delta > 0) onLP(delta); }}
+            className="border-2 border-emerald-500 bg-emerald-500/10 px-4 py-3 font-ui text-sm uppercase tracking-wider text-emerald-300 hover:bg-emerald-500 hover:text-ink disabled:opacity-40"
+          >
+            + Sumar LP
+          </button>
+        </div>
+        <div className="flex gap-2">
+          <Btn variante="ghost" onClick={onCerrar}>Cancelar</Btn>
         </div>
         <p className="font-ui text-[11px] uppercase tracking-wider text-paper/40">
           En 2v2 cualquier jugador del equipo puede modificar los LP compartidos.

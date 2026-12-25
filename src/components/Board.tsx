@@ -42,6 +42,7 @@ export type Partida = {
   jugadores: Record<string, Jugador>;
   iniciada: boolean;
   // Relojes (ms). tiempoTotal por jugador; tiempoTurno se reinicia cada turno.
+  usarReloj: boolean;
   tiempoTotalMs: Record<string, number>;
   tiempoTurnoMs: number;
   turnoDe: string;
