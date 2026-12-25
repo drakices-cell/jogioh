@@ -1,5 +1,6 @@
 ﻿import { useEffect, useRef, useState } from "react";
 import { Btn, Marca, Modal, Rotulo } from "../components/ui";
+import { ReglasModal } from "../components/ReglasModal";
 import { useCards } from "../lib/cards";
 import { codigoAleatorio, enviar, netEstado, salirDeSala, unirseASala } from "../lib/network";
 
@@ -411,7 +412,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
               </b>
             </span>
             <span>Efectos: solo texto, todo manual</span>
-            <span className="ml-auto">v0.17 beta</span>
+            <span className="ml-auto">v0.18 beta</span>
           </div>
         </section>
       </div>
@@ -721,18 +722,10 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
         </div>
       )}
 
-      {verReglas && (
-        <Modal titulo="Reglas" onClose={() => setVerReglas(false)} ancho="max-w-3xl">
-          <div className="space-y-3 font-ui text-sm uppercase tracking-wider text-paper/80">
-            <p className="text-paper/50">Las reglas se agregaran aqui pronto.</p>
-            <div className="border-2 border-ink3 bg-ink/60 p-4 min-h-[180px]">
-              <p className="text-paper/35 normal-case tracking-normal font-body text-base">(Contenido pendiente - el texto sera agregado luego)</p>
-            </div>
-          </div>
-        </Modal>
-      )}
+      {verReglas && <ReglasModal onClose={() => setVerReglas(false)} />}
     </div>
   );
 }
+
 
 

@@ -10,6 +10,7 @@ import {
 } from "../components/Board";
 import { CardViewer } from "../components/CardViewer";
 import { Btn, CardTile, ContextMenu, MenuItem, Modal, Rotulo } from "../components/ui";
+import { ReglasModal } from "../components/ReglasModal";
 import {
   Card,
   atq,
@@ -1541,16 +1542,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         </div>
       )}
 
-      {verReglas && (
-        <Modal titulo="Reglas" onClose={() => setVerReglas(false)} ancho="max-w-3xl">
-          <div className="space-y-3 font-ui text-sm uppercase tracking-wider text-paper/80">
-            <p className="text-paper/50">Las reglas se agregaran aqui pronto.</p>
-            <div className="border-2 border-ink3 bg-ink/60 p-4 min-h-[180px]">
-              <p className="text-paper/35 normal-case tracking-normal font-body text-base">(Contenido pendiente - el texto sera agregado luego)</p>
-            </div>
-          </div>
-        </Modal>
-      )}
+      {verReglas && <ReglasModal onClose={() => setVerReglas(false)} />}
 
       {modal && (modal.t === "permisoRobo" || modal.t === "permisoRoboLocal") && (
         <Modal titulo={modal.t === "permisoRobo" ? "Solicitud de robo" : "Confirmar robo"} onClose={() => { if (modal.t === "permisoRobo") emit({ tipo: "respRobo", de: yoId, nombre: cfg?.nombre || yoId, ok: false, para: modal.de, pid: String(Math.random()) }); setModal(null); }}>
