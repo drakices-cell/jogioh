@@ -1079,7 +1079,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       else if (z === "ED") setModal({ t: "ed" });
     },
     onZonaContext: (z, e) => {
-      e.preventDefault();
+      e.preventDefault?.();
       if (z === "DK") {
         setCtx({
           x: e.clientX,
@@ -1093,7 +1093,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       }
     },
     onFichaContext: (f, e) => {
-      e.preventDefault();
+      e.preventDefault?.();
       setCtx({ x: e.clientX, y: e.clientY, items: menuFicha(f) });
     },
     onFichaClick: (f) => {
@@ -1296,7 +1296,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
             seleccion={sel}
             onSeleccionar={(i) => setSel(sel === i ? null : i)}
             onContext={(i, e) => {
-              e.preventDefault();
+              e.preventDefault?.();
               setCtx({ x: e.clientX, y: e.clientY, items: menuMano(i) });
             }}
             onDragStart={(i, e) => e.dataTransfer.setData("text/plain", `i:${i}`)}

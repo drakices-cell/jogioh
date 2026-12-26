@@ -1,6 +1,7 @@
 import React from "react";
 import { Card, nombre } from "../lib/cards";
-import { ZonaId } from "../lib/config";
+import { useLongPress } from "../lib/longpress";
+import { ZonaId, ZONAS } from "../lib/config";
 import { CardArt } from "./CardArt";
 
 export type Posicion = "ATK" | "DEF";
@@ -45,8 +46,8 @@ export type Partida = {
 
 export type Handlers = {
   onZonaClick: (z: ZonaId) => void;
-  onZonaContext: (z: ZonaId, e: React.MouseEvent) => void;
-  onFichaContext: (f: Ficha, e: React.MouseEvent) => void;
+  onZonaContext: (z: ZonaId, e: { clientX: number; clientY: number; preventDefault?: () => void }) => void;
+  onFichaContext: (f: Ficha, e: { clientX: number; clientY: number; preventDefault?: () => void }) => void;
   onFichaClick: (f: Ficha) => void;
   onDrop: (z: ZonaId, e: React.DragEvent) => void;
   seleccion: { origen: "mano"; idx: number } | null;
@@ -67,37 +68,27 @@ function Celda({
   z: ZonaId;
   cant?: number;
   onClick?: () => void;
-  onContext?: (e: React.MouseEvent) => void;
+  onContext?: (e: { clientX: number; clientY: number; preventDefault?: () => void }) => void;
   children?: React.ReactNode;
   compacto?: boolean;
   titulo?: string;
 }) {
+  const lp = useLongPress({
+    onLongPress: (p) => onContext?.({ clientX: p.clientX, clientY: p.clientY, preventDefault: () => {} }),
+    onClick: onClick,
+  });
   return (
     <div
-      onClick={onClick}
-      onContextMenu={onContext}
-      title={titulo}
-      onDragOver={(e) => {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "move";
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        const owner =
-          (e.currentTarget as HTMLElement).closest("[data-owner]")?.getAttribute("data-owner") || "";
-        window.dispatchEvent(
-          new CustomEvent("jogioh-drop", {
-            detail: { zona: z, owner, data: e.dataTransfer.getData("text/plain") },
-          })
-        );
-      }}
-      className={`zone relative flex aspect-[3/4] flex-col items-center justify-center ${
-        onClick || onContext ? "cursor-pointer" : ""
-      } ${compacto ? "min-h-[26px]" : "min-h-[44px]"}`}
+      {...(onContext ? (lp as any) : { onClick })}
+      title={titulo ?? ZONAS[z]}
+      className={`zone relative flex min-h-[4.5rem] items-center justify-center select-none ${compacto ? "min-h-[3.5rem]" : "min-h-[5.5rem]"}`}
+      style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", touchAction: "manipulation" } as any}
     >
-      {!children && (
+      {cant === undefined ? (
+        <span className="zone-label">{ZONAS[z]}</span>
+      ) : (
         <>
-          <span className="zone-label">{z}</span>
+          <span className="zone-label absolute left-1 top-0.5">{ZONAS[z]}</span>
           {cant !== undefined && (
             <span className="font-ui text-sm font-bold tabnum text-paper/80">{cant}</span>
           )}
@@ -118,22 +109,26 @@ function CartaEnCampo({
 }: {
   f: Ficha;
   compacto: boolean;
-  onContext: (e: React.MouseEvent) => void;
+  onContext: (e: { clientX: number; clientY: number; preventDefault?: () => void }) => void;
   onClick: () => void;
   draggable?: boolean;
   onDragStart?: (e: React.DragEvent) => void;
 }) {
   const rotada = f.pos === "DEF" && (f.zona === "Mo" || f.zona === "Me");
+  const lp = useLongPress({
+    onLongPress: (p) => onContext({ clientX: p.clientX, clientY: p.clientY, preventDefault: () => {} }),
+    onClick,
+  });
   return (
     <div
-      onContextMenu={onContext}
-      onClick={onClick}
+      {...(lp as any)}
       draggable={draggable}
-      onDragStart={onDragStart}
-      title={f.cara ? `${nombre(f.card)} — ${f.pos}` : "Carta boca abajo"}
-      className={`absolute inset-0.5 origin-center transition-transform ${
+      onDragStart={(e) => { (lp as any).onDragStart?.(e); if (!e.defaultPrevented) onDragStart?.(e); }}
+      title={f.cara ? `${nombre(f.card)} - ${f.pos}` : "Carta boca abajo"}
+      className={`absolute inset-0.5 origin-center transition-transform select-none ${
         rotada ? "rotate-90 scale-[0.72]" : ""
       }`}
+      style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", touchAction: "manipulation" } as any}
     >
       {f.cara ? (
         <div className="card-face flex h-full w-full flex-col justify-between shadow-[2px_2px_0_rgba(0,0,0,.6)]">
@@ -148,7 +143,7 @@ function CartaEnCampo({
               className="pb-0.5 text-center font-ui font-bold tabnum text-ink/80"
               style={{ fontSize: compacto ? 6 : 8 }}
             >
-              {f.atk ?? "—"}/{f.def ?? "—"}
+              {f.atk ?? "?"}/{f.def ?? "?"}
             </div>
           ) : (
             <div className="pb-0.5 text-center font-ui text-ink/50" style={{ fontSize: compacto ? 6 : 8 }}>
@@ -399,7 +394,7 @@ export function Mano({
   onSeleccionar,
 }: {
   mano: Card[];
-  onContext: (idx: number, e: React.MouseEvent) => void;
+  onContext: (idx: number, e: { clientX: number; clientY: number; preventDefault?: () => void }) => void;
   onDragStart: (idx: number, e: React.DragEvent) => void;
   seleccion: number | null;
   onSeleccionar: (idx: number) => void;
@@ -413,20 +408,44 @@ export function Mano({
   return (
     <div className="flex items-end justify-center gap-1 overflow-x-auto px-2 pt-6">
       {mano.map((c, i) => (
-        <div
+        <HandCard
           key={`${nombre(c)}-${i}`}
-          draggable
-          onDragStart={(e) => onDragStart(i, e)}
-          onContextMenu={(e) => onContext(i, e)}
-          onClick={() => onSeleccionar(i)}
-          title={nombre(c)}
-          className={`relative h-32 w-24 shrink-0 cursor-grab border-2 border-black bg-black/30 shadow-[4px_4px_0_rgba(0,0,0,.45)] transition-transform duration-150 sm:h-40 sm:w-[116px] ${
-            seleccion === i ? "-translate-y-4 ring-2 ring-gold" : "hover:-translate-y-3"
-          }`}
-        >
-          <CardArt card={c} />
-        </div>
+          c={c}
+          i={i}
+          seleccionada={seleccion === i}
+          onSeleccionar={onSeleccionar}
+          onContext={onContext}
+          onDragStart={onDragStart}
+        />
       ))}
+    </div>
+  );
+}
+
+function HandCard({ c, i, seleccionada, onSeleccionar, onContext, onDragStart }: {
+  c: Card; i: number; seleccionada: boolean;
+  onSeleccionar: (i: number) => void;
+  onContext: (idx: number, e: { clientX: number; clientY: number; preventDefault?: () => void }) => void;
+  onDragStart: (idx: number, e: React.DragEvent) => void;
+}) {
+  const lp = useLongPress({
+    onLongPress: (p) => onContext(i, { clientX: p.clientX, clientY: p.clientY, preventDefault: () => {} }),
+    onClick: () => onSeleccionar(i),
+  });
+  return (
+    <div
+      {...(lp as any)}
+      draggable
+      onDragStart={(e) => { (lp as any).onDragStart?.(e); if (!e.defaultPrevented) onDragStart(i, e); }}
+      title={nombre(c)}
+      className={`relative h-32 w-24 shrink-0 cursor-grab border-2 border-black bg-black/30 shadow-[4px_4px_0_rgba(0,0,0,.45)] transition-transform duration-150 sm:h-40 sm:w-[116px] ${
+        seleccionada ? "-translate-y-4 ring-2 ring-gold" : "hover:-translate-y-3"
+      }`}
+      style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", touchAction: "manipulation" } as any}
+    >
+      <div className="pointer-events-none h-full w-full">
+        <CardArt card={c} />
+      </div>
     </div>
   );
 }

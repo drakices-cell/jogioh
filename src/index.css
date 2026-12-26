@@ -227,3 +227,25 @@ body {
     transition-duration: 0.001ms !important;
   }
 }
+
+
+/* --- iOS / touch: evitar menú nativo de imagen y permitir long-press propio --- */
+.card-touch, .card-touch * {
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+.card-touch img {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+img {
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-user-drag: none;
+}
+.zone, .zone * {
+  -webkit-tap-highlight-color: transparent;
+}

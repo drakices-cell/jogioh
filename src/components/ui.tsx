@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Card, nombre } from "../lib/cards";
+import { useLongPress } from "../lib/longpress";
 import { CardArt } from "./CardArt";
 
 /* ---------------- Marca (SVG original) ---------------- */
@@ -221,20 +222,26 @@ export function CardTile({
   compacta?: boolean;
 }) {
   const n = nombre(card);
+  const lp = useLongPress({
+    onLongPress: (p) => onContext?.({ clientX: p.clientX, clientY: p.clientY, preventDefault: () => {}, stopPropagation: () => {} } as any),
+    onClick: onClick,
+  });
+  const handlers = onContext ? lp : (onClick ? { onClick, onContextMenu: (e: any) => { e.preventDefault(); } } : { onContextMenu: (e: any) => { e.preventDefault(); } });
   return (
     <div
-      onClick={onClick}
-      onContextMenu={onContext}
+      {...(handlers as any)}
       title={n}
       className={`group relative select-none ${seleccionada ? "ring-2 ring-gold" : ""} ${
-        onClick ? "cursor-pointer" : ""
+        onClick || onContext ? "cursor-pointer" : ""
       } ${className}`}
+      style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", touchAction: "manipulation" } as any}
     >
-      <div className="border-2 border-black shadow-[4px_4px_0_rgba(0,0,0,.45)] bg-black/30">
+      <div className="border-2 border-black shadow-[4px_4px_0_rgba(0,0,0,.45)] bg-black/30 pointer-events-none">
         <CardArt card={card} />
       </div>
       {onFavorita && (
-        <span className="absolute right-1 top-1 z-20 rounded bg-black/35 p-0.5">
+        <span className="absolute right-1 top-1 z-20 rounded bg-black/35 p-0.5 pointer-events-auto"
+          onPointerDown={(e)=>e.stopPropagation()} onPointerUp={(e)=>e.stopPropagation()} onClick={(e)=>{e.stopPropagation();}}>
           <Estrella activa={!!favorita} onClick={onFavorita} size={16} />
         </span>
       )}
