@@ -24,5 +24,6 @@ export function useCargaProgresiva<T>(lista: T[], clave: unknown, paso = 20) {
         clave,
         limite: (s.clave === clave ? s.limite : paso) + paso,
       })),
+    cargarTodas: () => setEstado({ clave, limite: lista.length }),
   };
 }

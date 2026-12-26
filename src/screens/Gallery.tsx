@@ -86,15 +86,24 @@ export default function Gallery({ volver }: { volver: () => void }) {
             />
           ))}
         </div>
-        <div className="mt-6 flex flex-col items-center gap-2">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           {pag.faltan > 0 ? (
-            <button
-              onClick={pag.cargarMas}
-              className="flex items-center gap-3 border-2 border-gold bg-ink2 px-8 py-3 font-ui text-sm font-bold uppercase tracking-widest text-gold hover:bg-gold hover:text-ink"
-            >
-              <span className="font-display text-2xl font-black leading-none">+</span>
-              <span>Cargar {Math.min(pag.paso, pag.faltan)} cartas m&#225;s ({pag.mostradas} de {pag.total})</span>
-            </button>
+            <>
+              <button
+                onClick={pag.cargarMas}
+                className="flex items-center gap-3 border-2 border-gold bg-ink2 px-8 py-3 font-ui text-sm font-bold uppercase tracking-widest text-gold hover:bg-gold hover:text-ink"
+              >
+                <span className="font-display text-2xl font-black leading-none">+</span>
+                <span>Cargar {Math.min(pag.paso, pag.faltan)} cartas m&#225;s ({pag.mostradas} de {pag.total})</span>
+              </button>
+              <button
+                onClick={pag.cargarTodas}
+                className="flex items-center gap-2 border-2 border-ink3 bg-ink px-6 py-3 font-ui text-sm font-bold uppercase tracking-widest text-paper/80 hover:border-gold hover:text-gold"
+              >
+                <span className="font-display text-xl font-black leading-none">&#187;</span>
+                <span>Cargar todas ({pag.total})</span>
+              </button>
+            </>
           ) : pag.total > pag.paso ? (
             <p className="font-ui text-[11px] uppercase tracking-widest text-paper/40">
               Todas las cartas cargadas ({pag.total})
