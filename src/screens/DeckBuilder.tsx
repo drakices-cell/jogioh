@@ -25,6 +25,7 @@ import {
   setActiveDeck,
   validarMazo,
 } from "../lib/store";
+import { useCargaProgresiva } from "../lib/useCargaProgresiva";
 
 type Aviso = { texto: string; tono: "info" | "error" } | null;
 
@@ -54,6 +55,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
     () => aplicarFiltros(catalogo, f, favoritas),
     [catalogo, f, favoritas]
   );
+  const pag = useCargaProgresiva(lista, f, 20);
   const idx = useMemo(() => new Map(catalogo.map((c) => [nombre(c), c])), [catalogo]);
   const cP = contar(principal);
   const cE = contar(extra);
@@ -270,7 +272,7 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
             )}
           </div>
 
-          <BarraFiltros f={f} setF={setF} favoritas={favoritas} total={catalogo.length} mostrando={lista.length} />
+          <BarraFiltros f={f} setF={setF} favoritas={favoritas} total={catalogo.length} mostrando={pag.mostradas} />
 
           {status === "error" && catalogo.length === 0 ? (
             <div className="panel px-6 py-14 text-center">
@@ -280,8 +282,9 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
               </p>
             </div>
           ) : (
+            <>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
-              {lista.map((c) => {
+              {pag.visibles.map((c) => {
                 const n = nombre(c);
                 const enExtra = esExtra(c);
                 const cant = (enExtra ? cE.get(n) : cP.get(n)) || 0;
@@ -320,6 +323,18 @@ export default function DeckBuilder({ volver }: { volver: () => void }) {
                 </p>
               )}
             </div>
+            {pag.faltan > 0 && (
+              <div className="mt-5 flex justify-center">
+                <button
+                  onClick={pag.cargarMas}
+                  className="flex items-center gap-3 border-2 border-gold bg-ink2 px-8 py-3 font-ui text-sm font-bold uppercase tracking-widest text-gold hover:bg-gold hover:text-ink"
+                >
+                  <span className="font-display text-2xl font-black leading-none">+</span>
+                  <span>Cargar {Math.min(pag.paso, pag.faltan)} cartas m&#225;s ({pag.mostradas} de {pag.total})</span>
+                </button>
+              </div>
+            )}
+            </>
           )}
         </section>
 
