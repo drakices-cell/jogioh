@@ -17,6 +17,7 @@ import {
   useCards,
 } from "../lib/cards";
 import { alternarFavorito, getFavoritos } from "../lib/store";
+import { useCargaProgresiva } from "../lib/useCargaProgresiva";
 
 export default function Gallery({ volver }: { volver: () => void }) {
   const { cards, status, timestamp, total } = useCards();
@@ -27,6 +28,7 @@ export default function Gallery({ volver }: { volver: () => void }) {
   const [menu, setMenu] = useState<{ card: Card; x: number; y: number } | null>(null);
 
   const lista = useMemo(() => aplicarFiltros(cards, f, favoritas), [cards, f, favoritas]);
+  const pag = useCargaProgresiva(lista, f, 20);
 
   const toggleFav = (n: string) => setFavoritas([...alternarFavorito(n)]);
 
@@ -53,7 +55,7 @@ export default function Gallery({ volver }: { volver: () => void }) {
         }
       />
 
-      <BarraFiltros f={f} setF={setF} favoritas={favoritas} total={total} mostrando={lista.length} />
+      <BarraFiltros f={f} setF={setF} favoritas={favoritas} total={total} mostrando={pag.mostradas} />
 
       {lista.length === 0 ? (
         <div className="panel flex flex-col items-center justify-center gap-3 px-6 py-20 text-center">
@@ -64,8 +66,9 @@ export default function Gallery({ volver }: { volver: () => void }) {
           <Btn onClick={() => setF({ ...FILTROS_INICIALES })}>Limpiar filtros</Btn>
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-          {lista.map((c) => (
+          {pag.visibles.map((c) => (
             <CardTile
               key={`${c.cardType}-${c.Numero}-${nombre(c)}`}
               card={c}
@@ -83,6 +86,22 @@ export default function Gallery({ volver }: { volver: () => void }) {
             />
           ))}
         </div>
+        <div className="mt-6 flex flex-col items-center gap-2">
+          {pag.faltan > 0 ? (
+            <button
+              onClick={pag.cargarMas}
+              className="flex items-center gap-3 border-2 border-gold bg-ink2 px-8 py-3 font-ui text-sm font-bold uppercase tracking-widest text-gold hover:bg-gold hover:text-ink"
+            >
+              <span className="font-display text-2xl font-black leading-none">+</span>
+              <span>Cargar {Math.min(pag.paso, pag.faltan)} cartas m&#225;s ({pag.mostradas} de {pag.total})</span>
+            </button>
+          ) : pag.total > pag.paso ? (
+            <p className="font-ui text-[11px] uppercase tracking-widest text-paper/40">
+              Todas las cartas cargadas ({pag.total})
+            </p>
+          ) : null}
+        </div>
+        </>
       )}
 
       {abierta && (
