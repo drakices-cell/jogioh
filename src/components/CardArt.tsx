@@ -216,11 +216,11 @@ export function CardArt({ card, className = "" }: { card: Card; className?: stri
   return (
     <div ref={rootRef} className={`relative overflow-hidden bg-[#1a1410] ${className}`} style={{ aspectRatio: `${W} / ${H}` }}>
       <div className="absolute inset-0 bg-[#d8cfbf]" />
-      <img src={ASSET(frame)} alt="" className="absolute inset-0 h-full w-full" draggable={false} />
+      <img src={ASSET(frame)} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full" draggable={false} />
       {pips.map((p) => (
-        <img key={p} src={ASSET(p)} alt="" className="absolute inset-0 h-full w-full" draggable={false} />
+        <img key={p} src={ASSET(p)} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full" draggable={false} />
       ))}
-      {subImg && <img src={ASSET(subImg)} alt="" className="absolute inset-0 h-full w-full" draggable={false} />}
+      {subImg && <img src={ASSET(subImg)} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full" draggable={false} />}
 
       <FitText text={name} x={68} y={62} w={936} h={112} scale={s} font={nameFont} color={nameColor} max={78} min={16} weight={700} singleLine />
 
