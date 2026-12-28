@@ -34,6 +34,27 @@ import { setUsadas } from "../lib/feedback";
 const OCULTA = (n: number): Card[] =>
   Array.from({ length: n }, () => ({ cardType: "monster", Nombre: "carta oculta" } as Card));
 
+// Antes de enviar el estado a un rival: las cartas boca abajo o tapadas pierden
+// nombre, ATQ/DEF y cara, así solo se conoce el número de cartas en el campo.
+// En las casillas tapadas se conserva zona/slot/tapada para dibujar la casilla negra.
+function paraRival(est: Jugador): Jugador {
+  const out = structuredClone(est);
+  out.campo = out.campo.map((f) =>
+    f.cara && !f.tapada
+      ? f
+      : {
+          ...f,
+          card: { cardType: "monster", Nombre: "carta oculta" } as Card,
+          cara: false,
+          atk: null,
+          def: null,
+        }
+  );
+  return out;
+}
+
+const TOPE_ZONA: Record<string, number> = { Mo: 6, Ma: 4, Pe: 2, Me: 2, C: 1 };
+
 let contador = 0;
 const nuevoUid = () => `f${++contador}-${Date.now().toString(36)}`;
 
@@ -107,6 +128,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   const [infoCard, setInfoCard] = useState<Card | null>(null);
   const [cartaCompleta, setCartaCompleta] = useState<Card | null>(null);
   const [sel, setSel] = useState<number | null>(null);
+  const [moverFicha, setMoverFicha] = useState<string | null>(null); // uid de ficha en campo a reubicar
   const [toast, setToast] = useState<{ texto: string; card?: Card } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [logMovil, setLogMovil] = useState(false);
@@ -124,10 +146,14 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   // o el operador en modo local. Nunca un rival.
   const puedeVerOcultas = (id: string) => esLocal || id === yoId || esCompanero(id);
   function puedeVerFicha(f: Ficha): boolean {
-    if (f.cara) return true;
-    if (!partida) return false;
-    const dueno = Object.values(partida.jugadores).find((j) => j.campo.some((x) => x.uid === f.uid));
-    return !dueno || puedeVerOcultas(dueno.id);
+    // Una casilla tapada se comporta como una carta boca abajo: aunque la carta
+    // estuviera bocarriba, solo su dueño (o compañero / operador local) puede mirarla.
+    if (f.tapada || !f.cara) {
+      if (!partida) return false;
+      const dueno = Object.values(partida.jugadores).find((j) => j.campo.some((x) => x.uid === f.uid));
+      return !dueno || puedeVerOcultas(dueno.id);
+    }
+    return true;
   }
 
   const setP = (fn: (p: Partida) => void) => {
@@ -150,13 +176,27 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     if (!esLocal) enviar(m);
   }
 
+  // Envía el estado propio a cada jugador: compañeros ven todo; rivales reciben
+  // un estado opaco para cartas boca abajo o tapadas.
+  function emitirEstado() {
+    const p = ref.current;
+    if (!p || !p.jugadores[yoId]) return;
+    const est = p.jugadores[yoId];
+    const ids = p.orden.length ? p.orden : cfg?.orden || [yoId];
+    ids.forEach((id) => {
+      if (id === yoId) return;
+      const visible = id === yoId || esCompanero(id);
+      emit({ tipo: "estado", pid: yoId, para: id, estado: visible ? structuredClone(est) : paraRival(est) });
+    });
+  }
+
   /* ---------------- init ---------------- */
   useEffect(() => {
     if (!cfg) return;
     if (!cfg.local) setHandler(onMsg);
     const drop = (e: Event) => {
-      const d = (e as CustomEvent).detail as { zona: ZonaId; data: string; owner?: string };
-      soltar(d.zona, d.data, d.owner);
+      const d = (e as CustomEvent).detail as { zona: ZonaId; slot?: number; data: string; owner?: string };
+      soltar(d.zona, d.slot ?? -1, d.data, d.owner);
     };
     window.addEventListener("jogioh-drop", drop);
     return () => {
@@ -201,7 +241,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         },
       ]);
     }
-    emit({ tipo: "estado", pid: yoId, estado: p.jugadores[yoId] });
+    emitirEstado();
     emit({ tipo: "sistema", texto: `${yoId} entró en la sala` });
     emit({ tipo: "pedido" });
     const t1 = setTimeout(() => emit({ tipo: "pedido" }), 1600);
@@ -255,17 +295,21 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           j.deck.shift();
           j.mano.push({ cardType: "monster", Nombre: "carta oculta" } as Card);
           break;
-        case "colocarCarta": {
+                case "colocarCarta": {
           const cc = c();
           const z = (datos?.zona as ZonaId) || "Mo";
-          // Evita duplicar si ya llegó un estado con esta carta.
-          const ya = j.campo.some((x) => nombre(x.card) === nombre(cc) && x.zona === z);
+          const slot = typeof datos?.slot === "number" ? datos.slot : -1;
+          const ya = j.campo.some((x) => (slot >= 0 ? (x.slot ?? -1) === slot : nombre(x.card) === nombre(cc)) && x.zona === z);
           if (ya) break;
           if (j.mano.length > 0) j.mano.pop();
+          const ocupados = new Set(j.campo.filter((x) => x.zona === z).map((x) => x.slot ?? 0));
+          let sslot = slot;
+          if (sslot < 0 || ocupados.has(sslot)) { sslot = 0; const tope: Record<string,number>={Mo:6,Ma:4,Pe:2,Me:2,C:1}; for(let i=0;i<(tope[z]??0);i++){ if(!ocupados.has(i)){ sslot=i; break; } } }
           j.campo.push({
             uid: nuevoUid(),
             card: cc,
             zona: z,
+            slot: sslot,
             cara: datos?.boca !== "abajo",
             pos: (datos?.posicion as Posicion) || "ATK",
             atk: esMonstruo(cc) ? atq(cc) : null,
@@ -274,8 +318,11 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           break;
         }
         case "voltearCarta": {
-          const f = j.campo.find((x) => nombre(x.card) === datos?.carta && x.zona === datos?.zona);
-          if (f) f.cara = !f.cara;
+          const f = j.campo.find((x) =>
+            (datos?.carta && nombre(x.card) === datos.carta) ||
+            (typeof datos?.slot === "number" && x.zona === datos?.zona && (x.slot ?? -1) === datos.slot)
+          );
+          if (f) f.cara = datos?.boca === "abajo" ? false : !f.cara;
           break;
         }
         case "cambiarPosicion": {
@@ -329,27 +376,35 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           const i = j.cementerio.findIndex((x) => nombre(x) === datos?.carta);
           const cc = i >= 0 ? j.cementerio.splice(i, 1)[0] : c();
           if (datos?.destino === "mano") j.mano.push(cc);
-          else
+          else {
+            const zDest = (datos?.destino as ZonaId) || "Mo";
             j.campo.push({
               uid: nuevoUid(),
               card: cc,
-              zona: (datos?.destino as ZonaId) || "Mo",
+              zona: zDest,
+              slot: slotLibre(j, zDest),
               cara: true,
               pos: "ATK",
               atk: esMonstruo(cc) ? atq(cc) : null,
               def: esMonstruo(cc) ? def(cc) : null,
             });
+          }
           break;
         }
         case "invocarExtraDeck": {
           const i = j.extra.findIndex((x) => nombre(x) === datos?.carta);
           const cc = i >= 0 ? j.extra.splice(i, 1)[0] : c();
+          const zInv = (datos?.zona as ZonaId) || "Me";
+          const ocup = new Set(j.campo.filter((x) => x.zona === zInv).map((x) => x.slot ?? 0));
+          let sInv = typeof datos?.slot === "number" ? datos.slot : slotLibre(j, zInv);
+          if (sInv < 0 || ocup.has(sInv)) sInv = slotLibre(j, zInv);
           j.campo.push({
             uid: nuevoUid(),
             card: cc,
-            zona: "Me",
+            zona: zInv,
+            slot: sInv >= 0 ? sInv : 0,
             cara: true,
-            pos: "ATK",
+            pos: (datos?.posicion as Posicion) || "ATK",
             atk: atq(cc),
             def: def(cc),
           });
@@ -364,6 +419,39 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           break;
         }
         case "barajear":
+          break;
+        case "moverCartaCampo": {
+          const z = (datos?.hacia as ZonaId) || (datos?.zona as ZonaId) || "Mo";
+          const slot = typeof datos?.slotHacia === "number" ? datos.slotHacia : (typeof datos?.slot === "number" ? datos.slot : 0);
+          const f = j.campo.find((x) =>
+            (datos?.carta && nombre(x.card) === datos.carta && (typeof datos?.slotDesde !== "number" || (x.slot ?? -1) === datos.slotDesde || x.zona === datos?.desde)) ||
+            (x.zona === datos?.desde && (x.slot ?? -1) === datos?.slotDesde)
+          );
+          if (f) {
+            const ocup = j.campo.find((x) => x.uid !== f.uid && x.zona === z && (x.slot ?? -1) === slot);
+            if (ocup) { const az = f.zona, as = f.slot ?? 0; f.zona = ocup.zona; f.slot = ocup.slot ?? 0; ocup.zona = az; ocup.slot = as; }
+            else { f.zona = z; f.slot = slot; }
+          }
+          break;
+        }
+        case "taparCasilla": {
+          const objetivo: Jugador = (datos?.objetivo && p.jugadores[datos.objetivo]) || j;
+          const f = objetivo.campo.find((x) =>
+            (datos?.carta && nombre(x.card) === datos.carta && x.zona === datos?.zona) ||
+            (x.zona === datos?.zona && (x.slot ?? -1) === datos?.slot)
+          );
+          if (f) f.tapada = !!datos?.tapada;
+          break;
+        }
+        case "bloquearCasilla": {
+          const objetivo: Jugador = (datos?.objetivo && p.jugadores[datos.objetivo]) || j;
+          const z = (datos?.zona as ZonaId) || "Mo";
+          const slot = typeof datos?.slot === "number" ? datos.slot : 0;
+          if (!objetivo.campo.some((x) => x.zona === z && (x.slot ?? -1) === slot)) {
+            objetivo.campo.push({ uid: nuevoUid(), card: { cardType: "monster", Nombre: "Casilla bloqueada" } as Card, zona: z, slot, cara: false, pos: "ATK", atk: null, def: null, tapada: true, bloqueo: true });
+          }
+          break;
+        }
         case "verEfectoDeck":
           break;
         case "buscarCarta":
@@ -437,6 +525,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     }
     switch (msg.tipo) {
       case "estado": {
+        if (msg.para && msg.para !== yoId) break;
         const raw = msg.estado;
         // Ignora estados incompletos (mensajes viejos o de otra versión).
         const arrays = ["mano", "deck", "campo", "cementerio", "destierro", "extra"];
@@ -528,9 +617,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         break;
       }
       case "pedido": {
-        if (ref.current && ref.current.jugadores[yoId]) {
-          emit({ tipo: "estado", pid: yoId, estado: ref.current.jugadores[yoId] });
-        }
+        if (ref.current && ref.current.jugadores[yoId]) emitirEstado();
         break;
       }
     }
@@ -544,8 +631,15 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     const entrada: LogEntry = { hora: horaAhora(), jugador: yo.nombre, accion, datos, texto, rel: "yo" };
     setLog((l) => [...l, entrada]);
     const counts = { manoN: yo.mano.length, deckN: yo.deck.length, cementerioN: yo.cementerio.length, destierroN: yo.destierro.length, extraN: yo.extra.length, campoN: yo.campo.length };
-    emit({ tipo: "log", hora: entrada.hora, jugador: yo.nombre, accion, datos: { ...datos, _counts: counts }, texto, pid: yoId });
-    emit({ tipo: "estado", pid: yoId, estado: ref.current!.jugadores[yoId] });
+    // No filtrar nombres de cartas ocultas/tapadas ni de movimientos en el registro público.
+    const privado =
+      (accion === "colocarCarta" && datos?.boca === "abajo") ||
+      (accion === "voltearCarta" && datos?.boca === "abajo") ||
+      accion === "moverCartaCampo" ||
+      accion === "taparCasilla";
+    const datosPublicos = privado ? { ...datos, carta: undefined, intercambio: undefined } : datos;
+    emit({ tipo: "log", hora: entrada.hora, jugador: yo.nombre, accion, datos: { ...datosPublicos, _counts: counts }, texto, pid: yoId });
+    emitirEstado();
   }
 
   const yo = partida?.jugadores[yoId];
@@ -660,16 +754,108 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     return false;
   }
 
-  function soltar(z: ZonaId, data: string, owner?: string) {
-    if (!data || !data.startsWith("i:")) return;
+  function moverFichaCampo(uid: string, z: ZonaId, slot: number) {
+    if (!yo) return;
+    const f = yo.campo.find((x) => x.uid === uid);
+    if (!f) return;
+    if (f.bloqueo) { notificar("Una casilla bloqueada no se puede mover."); return; }
+    if (f.zona === z && (f.slot ?? -1) === slot) return;
+    if (!zonaValida(f.card, z)) {
+      notificar(`${nombre(f.card)} no puede ir en ${ZONAS[z]}.`);
+      return;
+    }
+    const max = TOPE_ZONA[z] ?? 0;
+    if (slot < 0 || slot >= max) { notificar("Casilla inválida."); return; }
+    const ocupante = yo.campo.find((x) => x.zona === z && (x.slot ?? -1) === slot && x.uid !== uid);
+    if (ocupante?.bloqueo) { notificar("Esa casilla está bloqueada."); return; }
+    const datos = { desde: f.zona, slotDesde: f.slot ?? 0, hacia: z, slotHacia: slot, intercambio: !!ocupante };
+    if (ocupante) {
+      hacer("moverCartaCampo", datos, (p) => {
+        const j = p.jugadores[yoId];
+        const a = j.campo.find((x) => x.uid === uid);
+        const b = j.campo.find((x) => x.uid === ocupante.uid);
+        if (!a || !b) return;
+        const az = a.zona, as = a.slot ?? 0;
+        a.zona = b.zona; a.slot = b.slot ?? 0;
+        b.zona = az; b.slot = as;
+      });
+    } else {
+      hacer("moverCartaCampo", datos, (p) => {
+        const j = p.jugadores[yoId];
+        const a = j.campo.find((x) => x.uid === uid);
+        if (!a) return;
+        a.zona = z; a.slot = slot;
+      });
+    }
+    setMoverFicha(null);
+  }
+
+  // Tapar/destapar una casilla (propia o del rival): sigue en el registro y en
+  // el estado, pero se dibuja como casilla negra y el rival no ve su contenido.
+  function taparFichaDe(f: Ficha, ownerId: string) {
+    const sera = !f.tapada;
+    if (!partida?.jugadores[ownerId]?.campo.some((x) => x.uid === f.uid)) return;
+    hacer(
+      "taparCasilla",
+      { carta: nombre(f.card), zona: f.zona, slot: f.slot ?? 0, tapada: sera, objetivo: ownerId },
+      (p) => {
+        const x = p.jugadores[ownerId]?.campo.find((c) => c.uid === f.uid);
+        if (x) x.tapada = sera;
+      }
+    );
+  }
+
+  function bloquearCasillaEn(z: ZonaId, slot: number, ownerId: string) {
+    const otro = partida?.jugadores[ownerId];
+    if (!otro) return;
+    const max = TOPE_ZONA[z] ?? 0;
+    if (max <= 0 || slot < 0 || slot >= max) { notificar("Casilla inválida."); return; }
+    if (otro.campo.some((f) => f.zona === z && (f.slot ?? -1) === slot)) {
+      notificar("Esa casilla ya está ocupada.");
+      return;
+    }
+    hacer("bloquearCasilla", { zona: z, slot, objetivo: ownerId }, (p) => {
+      const j = p.jugadores[ownerId];
+      if (!j || j.campo.some((f) => f.zona === z && (f.slot ?? -1) === slot)) return;
+      j.campo.push({
+        uid: nuevoUid(),
+        card: { cardType: "monster", Nombre: "Casilla bloqueada" } as Card,
+        zona: z,
+        slot,
+        cara: false,
+        pos: "ATK",
+        atk: null,
+        def: null,
+        tapada: true,
+        bloqueo: true,
+      });
+    });
+  }
+
+  function soltar(z: ZonaId, slot: number, data: string, owner?: string) {
+    if (!data) return;
     if (owner && owner !== yoId) {
       notificar("Ese tablero es del rival: su tablero lo controla él.");
       return;
     }
-    intentarColocar(parseInt(data.slice(2), 10), z);
+    if (data.startsWith("i:")) {
+      intentarColocar(parseInt(data.slice(2), 10), z, slot);
+      return;
+    }
+    if (data.startsWith("f:")) {
+      moverFichaCampo(data.slice(2), z, slot);
+      return;
+    }
   }
 
-  function intentarColocar(idx: number, z: ZonaId) {
+  function slotLibre(j: Jugador, z: ZonaId): number {
+    const max = TOPE_ZONA[z] ?? 0;
+    const ocupados = new Set(j.campo.filter((f) => f.zona === z).map((f) => f.slot ?? 0));
+    for (let i = 0; i < max; i++) if (!ocupados.has(i)) return i;
+    return -1;
+  }
+
+  function intentarColocar(idx: number, z: ZonaId, slot?: number) {
     if (!yo) return;
     const c = yo.mano[idx];
     if (!c) return;
@@ -677,27 +863,41 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       notificar(`${nombre(c)} no puede ir en ${ZONAS[z]}.`);
       return;
     }
+    const max = TOPE_ZONA[z] ?? 0;
     const ocupadas = yo.campo.filter((f) => f.zona === z).length;
-    const tope: Record<string, number> = { Mo: 6, Ma: 4, Pe: 2, Me: 2, C: 1 };
-    if (tope[z] && ocupadas >= tope[z]) {
-      notificar(`${ZONAS[z]} llena (${ocupadas}/${tope[z]}).`);
+    const slotObjetivo = typeof slot === "number" ? slot : slotLibre(yo, z);
+    if (slotObjetivo < 0 || slotObjetivo >= max || ocupadas >= max) {
+      notificar(`${ZONAS[z]} llena (${ocupadas}/${max}).`);
       return;
     }
-    setModal({ t: "colocar", idx, zona: z });
+    if (yo.campo.some((f) => f.zona === z && (f.slot ?? -1) === slotObjetivo)) {
+      notificar(`Esa casilla de ${ZONAS[z]} ya está ocupada.`);
+      return;
+    }
+    setModal({ t: "colocar", idx, zona: z, slot: slotObjetivo });
   }
 
-  function colocar(idx: number, z: ZonaId, pos: Posicion, cara: boolean) {
+  function colocar(idx: number, z: ZonaId, pos: Posicion, cara: boolean, slot?: number) {
+    const realSlot = typeof slot === "number" ? slot : slotLibre(yo!, z);
+    if (realSlot < 0 || yo!.campo.some((f) => f.zona === z && (f.slot ?? -1) === realSlot)) {
+      notificar(`Esa casilla de ${ZONAS[z]} ya está ocupada.`);
+      setModal(null);
+      return;
+    }
     hacer(
       "colocarCarta",
-      { carta: nombre(yo!.mano[idx]), zona: z, boca: cara ? "arriba" : "abajo", posicion: pos },
+      { carta: nombre(yo!.mano[idx]), zona: z, slot: realSlot, boca: cara ? "arriba" : "abajo", posicion: pos },
       (p) => {
         const j = p.jugadores[yoId];
+        const s = typeof slot === "number" ? slot : slotLibre(j, z);
+        if (s < 0 || j.campo.some((f) => f.zona === z && (f.slot ?? -1) === s)) return;
         const c = j.mano.splice(idx, 1)[0];
         if (!c) return;
         j.campo.push({
           uid: nuevoUid(),
           card: c,
           zona: z,
+          slot: s,
           cara,
           pos,
           atk: esMonstruo(c) ? atq(c) : null,
@@ -707,6 +907,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     );
     setModal(null);
     setSel(null);
+    setMoverFicha(null);
   }
 
   function conFicha(uid: string, fn: (f: Ficha, j: Jugador) => void) {
@@ -718,10 +919,11 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   }
 
   function voltear(f: Ficha) {
+    const cara = !f.cara;
     hacer(
       "voltearCarta",
-      { carta: nombre(f.card), zona: f.zona },
-      conFicha(f.uid, (x) => (x.cara = !x.cara))
+      { carta: nombre(f.card), zona: f.zona, slot: f.slot ?? 0, boca: cara ? "arriba" : "abajo" },
+      conFicha(f.uid, (x) => (x.cara = cara))
     );
   }
 
@@ -800,6 +1002,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           uid: nuevoUid(),
           card: cc,
           zona: destino,
+          slot: slotLibre(j, destino),
           cara: true,
           pos: "ATK",
           atk: esMonstruo(cc) ? atq(cc) : null,
@@ -812,17 +1015,21 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     if (!yo) return;
     const c = yo.extra[i];
     if (!c) return;
+    const s = slotLibre(yo, z);
+    if (s < 0) { notificar(`${ZONAS[z]} llena.`); return; }
     hacer(
       "invocarExtraDeck",
-      { carta: nombre(c) },
+      { carta: nombre(c), zona: z, slot: s, posicion: pos },
       (p) => {
         const j = p.jugadores[yoId];
         const [cc] = j.extra.splice(i, 1);
         if (!cc) return;
+        const ss = slotLibre(j, z);
         j.campo.push({
           uid: nuevoUid(),
           card: cc,
           zona: z,
+          slot: ss >= 0 ? ss : 0,
           cara: true,
           pos,
           atk: atq(cc),
@@ -921,18 +1128,66 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   }
 
   /* ---------------- menús ---------------- */
-  function menuFicha(f: Ficha): MenuItem[] {
+  function menuDeck(_idx: number | null): MenuItem[] {
+    return [
+      { label: "Ver efecto / sacar carta del deck", onClick: () => setModal({ t: "buscar" }) },
+      { label: "Barajear el deck", onClick: barajarDeck },
+      { label: "Robar una carta", onClick: robar },
+    ];
+  }
+
+  function menuZona(z: ZonaId, slot: number, ownerId: string = yoId): MenuItem[] {
+    if (!yo) return [];
+    if (z === "DK" && ownerId === yoId) return menuDeck(sel);
+    const dueno = partida?.jugadores[ownerId];
+    if (!dueno) return [];
+    const items: MenuItem[] = [];
+    const ocupante = dueno.campo.find((f) => f.zona === z && (f.slot ?? -1) === slot);
+    const delYo = ownerId === yoId;
+    const puedeTapar = delYo || esLocal;
+    if (delYo && moverFicha) {
+      items.push({ label: "Mover carta aquí", onClick: () => moverFichaCampo(moverFicha, z, slot) });
+      items.push({ label: "Cancelar movimiento", onClick: () => { setMoverFicha(null); notificar("Movimiento cancelado."); } });
+      items.push({ sep: true, label: "", onClick: () => {} });
+    }
+    if (ocupante) {
+      if (puedeTapar) {
+        items.push({ label: ocupante.tapada ? "Destapar casilla" : "Tapar casilla (casilla negra)", onClick: () => taparFichaDe(ocupante, ownerId) });
+        items.push({ label: "Ver carta/casilla", onClick: () => { if (puedeVerFicha(ocupante)) setModal({ t: "info", f: ocupante }); else notificar("No puedes ver esta casilla."); } });
+      } else {
+        items.push({ label: ocupante.tapada ? "Destapar casilla del rival" : "Tapar casilla del rival (casilla negra)", onClick: () => taparFichaDe(ocupante, ownerId) });
+      }
+    } else if ((TOPE_ZONA[z] ?? 0) > 0) {
+      items.push({ label: "Bloquear esta casilla (negra)", onClick: () => bloquearCasillaEn(z, slot, ownerId) });
+    }
+    if (delYo && sel !== null) items.push({ label: "Colocar carta seleccionada aquí", onClick: () => intentarColocar(sel, z, slot) });
+    items.push({ sep: true, label: "", onClick: () => {} });
+    items.push({ label: "Info de zona", onClick: () => notificar(`${dueno.nombre} · ${ZONAS[z]}: casilla ${slot + 1}.`) });
+    return items;
+  }
+
+  function menuFicha(f: Ficha, ownerId: string = yoId): MenuItem[] {
     const mia = f.uid && yo?.campo.some((x) => x.uid === f.uid);
     if (!mia) {
-      return puedeVerFicha(f)
-        ? [
-            { label: "Ver carta completa", onClick: () => setCartaCompleta(f.card) },
-            { label: "Ver información de la carta", onClick: () => setModal({ t: "info", f }) },
-          ]
-        : [{ label: "Carta boca abajo del rival", onClick: () => notificar("Carta boca abajo del rival.") }];
+      const visible = puedeVerFicha(f);
+      const items: MenuItem[] = [
+        {
+          label: f.tapada ? "Destapar casilla del rival" : "Tapar casilla del rival (casilla negra)",
+          onClick: () => taparFichaDe(f, ownerId),
+        },
+      ];
+      if (visible) {
+        items.push({ label: "Ver carta completa", onClick: () => setCartaCompleta(f.card) });
+        items.push({ label: "Ver información de la carta", onClick: () => setModal({ t: "info", f }) });
+      } else {
+        items.push({ label: "Carta boca abajo o tapada del rival", onClick: () => notificar("No puedes ver el contenido de esta casilla.") });
+      }
+      return items;
     }
     const esMon = esMonstruo(f.card);
     const items: MenuItem[] = [
+      { label: "Mover a otra casilla", onClick: () => { setMoverFicha(f.uid); setSel(null); notificar("Elige la casilla destino: clic en una casilla vacía o sobre otra carta para intercambiar."); } },
+      { label: f.tapada ? "Destapar casilla (mostrar al rival)" : "Tapar casilla (ocultar al rival)", onClick: () => taparFichaDe(f, ownerId) },
       { label: f.cara ? "Voltear boca abajo" : "Voltear boca arriba", onClick: () => voltear(f) },
     ];
     if (esMon) {
@@ -1068,44 +1323,43 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     partida.modo === "2v2" ? partida.teamLP[j.equipo as 1 | 2] : j.lp;
 
   const handlers: Handlers = {
-    onZonaClick: (z) => {
-      if (sel !== null) {
-        intentarColocar(sel, z);
+    onZonaClick: (z, slot) => {
+      if (!yo) return;
+      if (z === "CE") return setModal({ t: "ce" });
+      if (z === "DC") return setModal({ t: "dc" });
+      if (z === "DK") return sel !== null ? setCtx({ x: window.innerWidth / 2, y: window.innerHeight / 2, items: menuDeck(sel) }) : robar();
+      if (z === "ED") return setModal({ t: "ed" });
+      if (moverFicha) {
+        moverFichaCampo(moverFicha, z, slot);
         return;
       }
-      if (z === "DK") robar();
-      else if (z === "CE") setModal({ t: "ce" });
-      else if (z === "DC") setModal({ t: "dc" });
-      else if (z === "ED") setModal({ t: "ed" });
+      if (sel !== null) return intentarColocar(sel, z, slot);
+      const n = yo.campo.filter((f) => f.zona === z).length;
+      notificar(ZONAS[z] + ": " + n + " carta(s). Arrastra una carta de tu mano aqui para colocarla, o usa \"Mover a otra casilla\" desde el menu de una carta.");
     },
-    onZonaContext: (z, e) => {
+    onZonaContext: (z, slot, e, ownerId) => {
       e.preventDefault?.();
-      if (z === "DK") {
-        setCtx({
-          x: e.clientX,
-          y: e.clientY,
-          items: [
-            { label: "Ver efecto / sacar carta del deck", onClick: () => setModal({ t: "buscar" }) },
-            { label: "Barajear el deck", onClick: barajarDeck },
-            { label: "Robar una carta", onClick: robar },
-          ],
-        });
-      }
+      setCtx({ x: e.clientX, y: e.clientY, items: menuZona(z, slot, ownerId || yoId) });
     },
-    onFichaContext: (f, e) => {
+    onFichaContext: (f, e, ownerId) => {
       e.preventDefault?.();
-      setCtx({ x: e.clientX, y: e.clientY, items: menuFicha(f) });
+      const owner = ownerId || yoId;
+      setCtx({ x: e.clientX, y: e.clientY, items: moverFicha && owner === yoId ? menuZona(f.zona, f.slot ?? 0, owner) : menuFicha(f, owner) });
     },
     onFichaClick: (f) => {
+      if (moverFicha) {
+        moverFichaCampo(moverFicha, f.zona, f.slot ?? 0);
+        return;
+      }
       if (!puedeVerFicha(f)) {
-        notificar("Carta boca abajo del rival: no puedes ver su información.");
+        notificar(f.tapada ? "Casilla tapada: solo su dueño puede ver el contenido." : "Carta boca abajo del rival: no puedes ver su información.");
         return;
       }
       setModal({ t: "info", f });
     },
-    onDrop: (z, e) => soltar(z, e.dataTransfer.getData("text/plain")),
+    onDrop: (z, slot, e) => soltar(z, slot, e.dataTransfer.getData("text/plain")),
+    onFichaDrop: (f, e) => { e.preventDefault(); e.stopPropagation(); const d = e.dataTransfer.getData("text/plain"); if (d.startsWith("f:")) moverFichaCampo(d.slice(2), f.zona, f.slot ?? 0); },
     seleccion: sel !== null ? { origen: "mano", idx: sel } : null,
-    onFichaDrop: () => {},
   };
   (handlers as any).yoId = yoId;
 
@@ -1562,22 +1816,22 @@ function ContenidoModal({
         <div className="flex flex-wrap gap-2">
           {modal.zona === "Pe" ? (
             <>
-              <Btn onClick={() => onColocar(modal.idx, modal.zona, "ATK", true)}>Colocar boca arriba</Btn>
-              <Btn variante="violet" onClick={() => onColocar(modal.idx, modal.zona, "ATK", false)}>
+              <Btn onClick={() => onColocar(modal.idx, modal.zona, "ATK", true, modal.slot)}>Colocar boca arriba</Btn>
+              <Btn variante="violet" onClick={() => onColocar(modal.idx, modal.zona, "ATK", false, modal.slot)}>
                 Colocar boca abajo
               </Btn>
             </>
           ) : esMon ? (
             <>
-              <Btn onClick={() => onColocar(modal.idx, modal.zona, "ATK", true)}>Colocar en ATK (vertical)</Btn>
-              <Btn variante="violet" onClick={() => onColocar(modal.idx, modal.zona, "DEF", false)}>
+              <Btn onClick={() => onColocar(modal.idx, modal.zona, "ATK", true, modal.slot)}>Colocar en ATK (vertical)</Btn>
+              <Btn variante="violet" onClick={() => onColocar(modal.idx, modal.zona, "DEF", false, modal.slot)}>
                 Colocar en DEF (boca abajo)
               </Btn>
             </>
           ) : (
             <>
-              <Btn onClick={() => onColocar(modal.idx, modal.zona, "ATK", true)}>Boca arriba</Btn>
-              <Btn variante="violet" onClick={() => onColocar(modal.idx, modal.zona, "ATK", false)}>
+              <Btn onClick={() => onColocar(modal.idx, modal.zona, "ATK", true, modal.slot)}>Boca arriba</Btn>
+              <Btn variante="violet" onClick={() => onColocar(modal.idx, modal.zona, "ATK", false, modal.slot)}>
                 Boca abajo
               </Btn>
             </>

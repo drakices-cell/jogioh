@@ -10,10 +10,13 @@ export type Ficha = {
   uid: string;
   card: Card;
   zona: ZonaId;
+  slot: number; // índice de casilla dentro de la zona (permite mover cartas)
   cara: boolean;
   pos: Posicion;
   atk: number | null;
   def: number | null;
+  tapada?: boolean; // casilla tapada visualmente (oculta contenido al rival)
+  bloqueo?: boolean; // marcador de casilla bloqueada (sin carta real)
 };
 
 export type Jugador = {
@@ -45,13 +48,13 @@ export type Partida = {
 };
 
 export type Handlers = {
-  onZonaClick: (z: ZonaId) => void;
-  onZonaContext: (z: ZonaId, e: { clientX: number; clientY: number; preventDefault?: () => void }) => void;
-  onFichaContext: (f: Ficha, e: { clientX: number; clientY: number; preventDefault?: () => void }) => void;
+  onZonaClick: (z: ZonaId, slot: number) => void;
+  onZonaContext: (z: ZonaId, slot: number, e: { clientX: number; clientY: number; preventDefault?: () => void }, ownerId?: string) => void;
+  onFichaContext: (f: Ficha, e: { clientX: number; clientY: number; preventDefault?: () => void }, ownerId?: string) => void;
   onFichaClick: (f: Ficha) => void;
-  onDrop: (z: ZonaId, e: React.DragEvent) => void;
-  seleccion: { origen: "mano"; idx: number } | null;
+  onDrop: (z: ZonaId, slot: number, e: React.DragEvent) => void;
   onFichaDrop: (f: Ficha, e: React.DragEvent) => void;
+  seleccion: { origen: "mano"; idx: number } | null;
 };
 
 const COLS = "grid-cols-8";
@@ -61,6 +64,7 @@ function Celda({
   cant,
   onClick,
   onContext,
+  onDrop,
   children,
   compacto,
   titulo,
@@ -69,6 +73,7 @@ function Celda({
   cant?: number;
   onClick?: () => void;
   onContext?: (e: { clientX: number; clientY: number; preventDefault?: () => void }) => void;
+  onDrop?: (e: React.DragEvent) => void;
   children?: React.ReactNode;
   compacto?: boolean;
   titulo?: string;
@@ -79,7 +84,9 @@ function Celda({
   });
   return (
     <div
-      {...(onContext ? (lp as any) : { onClick })}
+      {...(onContext ? (lp as any) : (onClick ? { onClick } : {}))}
+      onDragOver={onDrop ? (e) => e.preventDefault() : undefined}
+      onDrop={onDrop ? (e) => { e.preventDefault(); onDrop(e); } : undefined}
       title={titulo ?? ZONAS[z]}
       className={`zone relative flex min-h-[4.5rem] items-center justify-center select-none ${compacto ? "min-h-[3.5rem]" : "min-h-[5.5rem]"}`}
       style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", touchAction: "manipulation" } as any}
@@ -122,15 +129,30 @@ function CartaEnCampo({
   return (
     <div
       {...(lp as any)}
+      onPointerDown={(e: React.PointerEvent) => { e.stopPropagation(); (lp as any).onPointerDown(e); }}
+      onPointerUp={(e: React.PointerEvent) => { e.stopPropagation(); (lp as any).onPointerUp(e); }}
+      onContextMenu={(e: React.MouseEvent) => { e.stopPropagation(); (lp as any).onContextMenu(e); }}
       draggable={draggable}
-      onDragStart={(e) => { (lp as any).onDragStart?.(e); if (!e.defaultPrevented) onDragStart?.(e); }}
-      title={f.cara ? `${nombre(f.card)} - ${f.pos}` : "Carta boca abajo"}
+      onDragStart={(e) => {
+        (lp as any).onDragStart?.(e);
+        if (!e.defaultPrevented) {
+          e.dataTransfer?.setData("text/plain", `f:${f.uid}`);
+          e.dataTransfer && (e.dataTransfer.effectAllowed = "move");
+          onDragStart?.(e);
+        }
+      }}
+      title={f.tapada ? "Casilla tapada (click para ver)" : f.cara ? `${nombre(f.card)} - ${f.pos}` : "Carta boca abajo"}
       className={`absolute inset-0.5 origin-center transition-transform select-none ${
         rotada ? "rotate-90 scale-[0.72]" : ""
       }`}
       style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", touchAction: "manipulation" } as any}
     >
-      {f.cara ? (
+      {f.tapada ? (
+        <div className="relative flex h-full w-full items-center justify-center border-2 border-paper/20 bg-[#0b0b10] shadow-[2px_2px_0_rgba(0,0,0,.8)]">
+          <div className="absolute inset-1 border border-paper/10" />
+          <span className="font-ui text-[9px] font-bold uppercase tracking-widest text-paper/25">tapada</span>
+        </div>
+      ) : f.cara ? (
         <div className="card-face flex h-full w-full flex-col justify-between shadow-[2px_2px_0_rgba(0,0,0,.6)]">
           <div className="h-1 w-full bg-violetdk" />
           <div className="px-1 text-center font-ui font-bold uppercase leading-[1.02] text-ink line-clamp-3"
@@ -185,15 +207,41 @@ export function TableroJugador({
     destierro: Array.isArray(jRaw?.destierro) ? jRaw.destierro : [],
     extra: Array.isArray(jRaw?.extra) ? jRaw.extra : [],
   };
-  // En el tablero de un rival ninguna acción local tiene efecto sobre él.
-  const h: Handlers =
-    hBase.yoId === j.id
-      ? hBase
-      : { ...hBase, onZonaClick: () => {}, onZonaContext: () => {} };
-  const enZona = (z: ZonaId) => j.campo.filter((f) => f.zona === z);
-  const una = (z: ZonaId, i = 0) => enZona(z)[i];
+  // En el tablero de un rival no se mueven cartas, pero sí se puede tapar una casilla.
+  const soyDuenio = hBase.yoId === j.id;
+  const h: Handlers = soyDuenio
+    ? {
+        ...hBase,
+        onZonaContext: (z, slot, e) => hBase.onZonaContext(z, slot, e, j.id),
+        onFichaContext: (f, e) => hBase.onFichaContext(f, e, j.id),
+      }
+    : {
+        ...hBase,
+        onZonaClick: () => {},
+        onZonaContext: (z, slot, e) => hBase.onZonaContext(z, slot, e, j.id),
+        onFichaContext: (f, e) => hBase.onFichaContext(f, e, j.id),
+        onDrop: () => {},
+        onFichaDrop: () => {},
+      };
+  const enSlot = (z: ZonaId, slot: number) => j.campo.find((f) => f.zona === z && (f.slot ?? -1) === slot);
+  const onZone = (z: ZonaId, slot: number, titulo?: string) => ({
+    z,
+    compacto,
+    titulo,
+    onClick: () => h.onZonaClick(z, slot),
+    onContext: (e: { clientX: number; clientY: number; preventDefault?: () => void }) => h.onZonaContext(z, slot, e),
+    onDrop: (e: React.DragEvent) => h.onDrop(z, slot, e),
+  });
+  const fichaProps = (f: Ficha) => ({
+    f,
+    compacto,
+    draggable: soyDuenio,
+    onDragStart: (e: React.DragEvent) => { e.dataTransfer?.setData("text/plain", `f:${f.uid}`); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; },
+    onContext: (e: { clientX: number; clientY: number; preventDefault?: () => void }) => h.onFichaContext(f, e),
+    onClick: () => h.onFichaClick(f),
+  });
 
-  const cabecera = (
+const cabecera = (
     <div className="mb-1 flex items-center gap-2 border-b-2 border-ink3 pb-1">
       <span
         className={`h-2.5 w-2.5 shrink-0 ${
@@ -234,75 +282,31 @@ export function TableroJugador({
 
   const filaOuter = (
     <div className={`grid ${COLS} gap-1`}>
-      <Celda z="CE" cant={j.cementerio.length} compacto={compacto}
-        titulo="Cementerio — click para abrir"
-        onClick={() => h.onZonaClick("CE")}
-        onContext={(e) => h.onZonaContext("CE", e)} />
-      <Celda
-        z="Pe"
-        compacto={compacto}
-        titulo="Zona Péndulo — solo cartas Péndulo"
-        onClick={() => h.onZonaClick("Pe")}
-        onContext={(e) => h.onZonaContext("Pe", e)}
-      >
-        {una("Pe", 0) && (
-          <CartaEnCampo f={una("Pe", 0)!} compacto={compacto}
-            onContext={(e) => h.onFichaContext(una("Pe", 0)!, e)}
-            onClick={() => h.onFichaClick(una("Pe", 0)!)} />
-        )}
+      <Celda {...onZone("CE", 0, "Cementerio - click para abrir")} cant={j.cementerio.length} />
+      <Celda {...onZone("Pe", 0, "Zona Pendulo - solo cartas Pendulo")}>
+        {enSlot("Pe", 0) && <CartaEnCampo {...fichaProps(enSlot("Pe", 0)!)} />}
       </Celda>
       {[0, 1, 2, 3].map((i) => (
-        <Celda key={i} z="Ma" compacto={compacto} titulo="Zona Mágica/Trampa"
-          onClick={() => h.onZonaClick("Ma")}
-          onContext={(e) => h.onZonaContext("Ma", e)}>
-          {una("Ma", i) && (
-            <CartaEnCampo f={una("Ma", i)!} compacto={compacto}
-              onContext={(e) => h.onFichaContext(una("Ma", i)!, e)}
-              onClick={() => h.onFichaClick(una("Ma", i)!)} />
-          )}
+        <Celda key={i} {...onZone("Ma", i, "Zona Magica/Trampa")}>
+          {enSlot("Ma", i) && <CartaEnCampo {...fichaProps(enSlot("Ma", i)!)} />}
         </Celda>
       ))}
-      <Celda
-        z="Pe"
-        compacto={compacto}
-        titulo="Zona Péndulo — solo cartas Péndulo"
-        onClick={() => h.onZonaClick("Pe")}
-        onContext={(e) => h.onZonaContext("Pe", e)}
-      >
-        {una("Pe", 1) && (
-          <CartaEnCampo f={una("Pe", 1)!} compacto={compacto}
-            onContext={(e) => h.onFichaContext(una("Pe", 1)!, e)}
-            onClick={() => h.onFichaClick(una("Pe", 1)!)} />
-        )}
+      <Celda {...onZone("Pe", 1, "Zona Pendulo - solo cartas Pendulo")}>
+        {enSlot("Pe", 1) && <CartaEnCampo {...fichaProps(enSlot("Pe", 1)!)} />}
       </Celda>
-      <Celda z="DK" cant={j.deck.length} compacto={compacto}
-        titulo="Deck — click: robar · click derecho: buscar/barajar"
-        onClick={() => h.onZonaClick("DK")}
-        onContext={(e) => h.onZonaContext("DK", e)} />
+      <Celda {...onZone("DK", 0, "Deck - click: robar / click derecho: buscar/barajar")} cant={j.deck.length} />
     </div>
   );
 
   const filaInner = (
     <div className={`grid ${COLS} gap-1`}>
-      <Celda z="DC" cant={j.destierro.length} compacto={compacto}
-        titulo="Destierro — click para abrir"
-        onClick={() => h.onZonaClick("DC")}
-        onContext={(e) => h.onZonaContext("DC", e)} />
+      <Celda {...onZone("DC", 0, "Destierro - click para abrir")} cant={j.destierro.length} />
       {[0, 1, 2, 3, 4, 5].map((i) => (
-        <Celda key={i} z="Mo" compacto={compacto} titulo="Zona Monstruo"
-          onClick={() => h.onZonaClick("Mo")}
-          onContext={(e) => h.onZonaContext("Mo", e)}>
-          {una("Mo", i) && (
-            <CartaEnCampo f={una("Mo", i)!} compacto={compacto}
-              onContext={(e) => h.onFichaContext(una("Mo", i)!, e)}
-              onClick={() => h.onFichaClick(una("Mo", i)!)} />
-          )}
+        <Celda key={i} {...onZone("Mo", i, "Zona Monstruo")}>
+          {enSlot("Mo", i) && <CartaEnCampo {...fichaProps(enSlot("Mo", i)!)} />}
         </Celda>
       ))}
-      <Celda z="ED" cant={j.extra.length} compacto={compacto}
-        titulo="Extra Deck — click para abrir"
-        onClick={() => h.onZonaClick("ED")}
-        onContext={(e) => h.onZonaContext("ED", e)} />
+      <Celda {...onZone("ED", 0, "Extra Deck - click para abrir")} cant={j.extra.length} />
     </div>
   );
 
@@ -311,21 +315,13 @@ export function TableroJugador({
       <div className={`grid ${COLS} gap-1`}>
         <div />
         <div />
-        <Celda z="Me" compacto={compacto} titulo="Monstruo Extra">
-          {una("Me", 0) && (
-            <CartaEnCampo f={una("Me", 0)!} compacto={compacto}
-              onContext={(e) => h.onFichaContext(una("Me", 0)!, e)}
-              onClick={() => h.onFichaClick(una("Me", 0)!)} />
-          )}
+        <Celda {...onZone("Me", 0, "Monstruo Extra")}>
+          {enSlot("Me", 0) && <CartaEnCampo {...fichaProps(enSlot("Me", 0)!)} />}
         </Celda>
         <div />
         <div />
-        <Celda z="Me" compacto={compacto} titulo="Monstruo Extra">
-          {una("Me", 1) && (
-            <CartaEnCampo f={una("Me", 1)!} compacto={compacto}
-              onContext={(e) => h.onFichaContext(una("Me", 1)!, e)}
-              onClick={() => h.onFichaClick(una("Me", 1)!)} />
-          )}
+        <Celda {...onZone("Me", 1, "Monstruo Extra")}>
+          {enSlot("Me", 1) && <CartaEnCampo {...fichaProps(enSlot("Me", 1)!)} />}
         </Celda>
         <div />
         <div />
@@ -333,14 +329,8 @@ export function TableroJugador({
       {/* Carta Campo centrada entre las dos zonas Extra */}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
         <div className="pointer-events-auto" style={{ width: "calc((100% - 1.75rem) / 8)" }}>
-          <Celda z="C" compacto={compacto} titulo="Carta Campo"
-            onClick={() => h.onZonaClick("C")}
-            onContext={(e) => h.onZonaContext("C", e)}>
-            {una("C", 0) && (
-              <CartaEnCampo f={una("C", 0)!} compacto={compacto}
-                onContext={(e) => h.onFichaContext(una("C", 0)!, e)}
-                onClick={() => h.onFichaClick(una("C", 0)!)} />
-            )}
+          <Celda {...onZone("C", 0, "Carta Campo")}>
+            {enSlot("C", 0) && <CartaEnCampo {...fichaProps(enSlot("C", 0)!)} />}
           </Celda>
         </div>
       </div>

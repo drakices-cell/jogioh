@@ -23,7 +23,7 @@ export function formatearAccion(
     guardarExtra: `${jugador} guardó ${d.carta} en su Extra Deck`,
     colocarCarta: `${jugador} colocó ${d.boca === "abajo" ? "una carta boca abajo" : d.carta} en ${d.zona}`,
     activarEfectoPendulo: `${jugador} activó el efecto péndulo de ${d.carta}`,
-    voltearCarta: `${jugador} volteó ${d.carta} en ${d.zona}`,
+    voltearCarta: `${jugador} volteó ${d.boca === "abajo" ? "una carta" : d.carta} en ${d.zona}`,
     cambiarPosicion: `${jugador} cambió ${d.carta} a posición ${d.posicion}`,
     modificarStats: `${jugador} modificó el ${d.stat} de ${d.carta}: ${d.anterior} → ${d.nuevo}`,
     modificarLP: `${jugador} modificó ${d.alcance || "LP"}: ${d.anterior} → ${d.nuevo} (${Number(d.diferencia) > 0 ? "+" : ""}${d.diferencia})`,
@@ -35,6 +35,11 @@ export function formatearAccion(
     invocarExtraDeck: `${jugador} invocó ${d.carta} desde el Extra Deck`,
     regresarMano: `${jugador} regresó ${d.carta} a su mano`,
     regresarCementerio: `${jugador} regresó ${d.carta} del cementerio al ${d.destino}`,
+    moverCartaCampo: d.intercambio
+      ? `${jugador} intercambió dos cartas del campo`
+      : `${jugador} movió una carta a otra casilla del campo`,
+    taparCasilla: d.tapada ? `${jugador} tapó una casilla del campo` : `${jugador} destapó una casilla del campo`,
+    bloquearCasilla: `${jugador} bloqueó una casilla del campo`,
     pasarFase: `${jugador} pasó a Fase de Activación`,
     terminarTurno: `${jugador} terminó su turno`,
     inicioPartida: `⚔ ${jugador} inició la partida`,

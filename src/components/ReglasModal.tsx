@@ -33,6 +33,14 @@ export function ReglasModal({ onClose }: { onClose: () => void }) {
         </section>
 
         <section className="space-y-2">
+          <Rotulo className="text-gold">Casillas, movimiento y casillas tapadas</Rotulo>
+          <ul className="list-disc space-y-1 pl-5">
+            <li><b className="text-paper">Posición fija:</b> cada carta ocupa una casilla concreta. Arrastra una carta del campo a otra casilla libre para moverla, o sobre otra carta para intercambiarlas. En móvil mantén pulsada una carta y elige «Mover a otra casilla».</li>
+            <li><b className="text-paper">Casillas tapadas (negras):</b> desde el menú (clic derecho o mantener pulsado) de una casilla o carta puedes «Tapar casilla» para cubrir su contenido, incluso en el campo del rival. La carta sigue en el registro y en el campo, pero el rival solo ve la casilla negra y no su identidad ni posición real. Haz clic en la casilla negra para ver su contenido como una carta boca abajo (solo su dueño o compañero).</li>
+          </ul>
+        </section>
+
+        <section className="space-y-2">
           <Rotulo className="text-gold">2. Reglas de cartas, efectos, cadenas y prioridad</Rotulo>
           <ul className="list-disc space-y-1 pl-5">
             <li><b className="text-paper">Regla de oro:</b> el texto de una carta prevalece sobre las reglas generales cuando hay contradicción.</li>

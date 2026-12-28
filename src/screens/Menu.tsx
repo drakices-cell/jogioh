@@ -414,7 +414,7 @@ export default function Menu({ ir }: { ir: (ruta: string) => void }) {
               </b>
             </span>
             <span>Efectos: solo texto, todo manual</span>
-            <span className="ml-auto">v0.25 beta</span>
+            <span className="ml-auto">v0.26 beta</span>
           </div>
         </section>
       </div>
