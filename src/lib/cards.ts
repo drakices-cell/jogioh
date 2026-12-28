@@ -46,6 +46,9 @@ export function esRequiemOHeaven(c: Card): boolean {
 
 export function stripTags(s: string): string {
   return (s || "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<[^>]*>/g, " ")
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
@@ -53,7 +56,9 @@ export function stripTags(s: string): string {
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;/gi, "'")
-    .replace(/\s+/g, " ")
+    .replace(/[ \t\f\v]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
@@ -109,15 +114,47 @@ export function splitCSVLine(line: string): string[] {
 
 export function parseCSV(csvText: string, type: "monster" | "spell"): Card[] {
   const clean = csvText.replace(/^\uFEFF/, "");
-  const lines = clean.split(/\r?\n/);
-  const headers = splitCSVLine(lines[0] || "").map((h) =>
-    h.trim().replace(/^"|"$/g, "")
-  );
-  return lines
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cur = "";
+  let quoted = false;
+
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (clean[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else quoted = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      quoted = true;
+    } else if (ch === ",") {
+      row.push(cur);
+      cur = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && clean[i + 1] === "\n") i++;
+      row.push(cur);
+      // ignorar filas completamente vacías
+      if (row.some((cell) => cell.trim().length > 0)) rows.push(row);
+      row = [];
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.length > 0 || row.length > 0) {
+    row.push(cur);
+    if (row.some((cell) => cell.trim().length > 0)) rows.push(row);
+  }
+
+  const headers = (rows[0] || []).map((h) => h.trim().replace(/^"|"$/g, ""));
+  return rows
     .slice(1)
-    .filter((l) => l.trim().length > 0)
-    .map((line) => {
-      const values = splitCSVLine(line);
+    .map((values) => {
       const card: Card = { cardType: type };
       headers.forEach((h, i) => {
         if (h) card[h] = (values[i] ?? "").trim();
