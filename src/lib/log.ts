@@ -40,11 +40,24 @@ export function formatearAccion(
       : `${jugador} movió una carta a otra casilla del campo`,
     taparCasilla: d.tapada ? `${jugador} tapó una casilla del campo` : `${jugador} destapó una casilla del campo`,
     bloquearCasilla: `${jugador} bloqueó una casilla del campo`,
+    apilarCarta: `${jugador} apiló una carta ${d.posicion === "debajo" ? "debajo de otra" : "encima de otra"} en el campo`,
+    desapilarCarta: `${jugador} sacó una carta de una pila al campo`,
+    voltearEnPila: `${jugador} volteó una carta dentro de una pila`,
     pasarFase: `${jugador} pasó a Fase de Activación`,
     terminarTurno: `${jugador} terminó su turno`,
     inicioPartida: `⚔ ${jugador} inició la partida`,
     sistema: `${jugador} ${d.texto || ""}`.trim(),
   };
+  if (d?.desde === "pila") {
+    const desdePila: Record<string, string> = {
+      enviarCementerio: `${jugador} sacó una carta de una pila y la envió al cementerio`,
+      desterrar: `${jugador} sacó una carta de una pila y la desterró`,
+      regresarMano: `${jugador} sacó una carta de una pila y la regresó a su mano`,
+      guardarDeck: `${jugador} sacó una carta de una pila y la guardó en su deck`,
+      guardarExtra: `${jugador} sacó una carta de una pila y la guardó en su Extra Deck`,
+    };
+    if (desdePila[accion]) return desdePila[accion];
+  }
   return mensajes[accion] || `${jugador}: ${accion}`;
 }
 

@@ -17,6 +17,7 @@ export type Ficha = {
   def: number | null;
   tapada?: boolean; // casilla tapada visualmente (oculta contenido al rival)
   bloqueo?: boolean; // marcador de casilla bloqueada (sin carta real)
+  apiladas?: Ficha[]; // cartas debajo de esta (materias / pila), de abajo hacia arriba
 };
 
 export type Jugador = {
@@ -53,8 +54,8 @@ export type Handlers = {
   onFichaContext: (f: Ficha, e: { clientX: number; clientY: number; preventDefault?: () => void }, ownerId?: string) => void;
   onFichaClick: (f: Ficha) => void;
   onDrop: (z: ZonaId, slot: number, e: React.DragEvent) => void;
-  onFichaDrop: (f: Ficha, e: React.DragEvent) => void;
-  seleccion: { origen: "mano"; idx: number } | null;
+  onFichaDrop?: (f: Ficha, e: React.DragEvent) => void;
+  seleccion: { origen: "mano" | "campo"; idx?: number; uid?: string } | null;
 };
 
 const COLS = "grid-cols-8";
@@ -113,6 +114,7 @@ function CartaEnCampo({
   onClick,
   draggable,
   onDragStart,
+  onDrop,
 }: {
   f: Ficha;
   compacto: boolean;
@@ -120,12 +122,14 @@ function CartaEnCampo({
   onClick: () => void;
   draggable?: boolean;
   onDragStart?: (e: React.DragEvent) => void;
+  onDrop?: (e: React.DragEvent) => void;
 }) {
   const rotada = f.pos === "DEF" && (f.zona === "Mo" || f.zona === "Me");
   const lp = useLongPress({
     onLongPress: (p) => onContext({ clientX: p.clientX, clientY: p.clientY, preventDefault: () => {} }),
     onClick,
   });
+  const apiladas = f.apiladas || [];
   return (
     <div
       {...(lp as any)}
@@ -141,40 +145,65 @@ function CartaEnCampo({
           onDragStart?.(e);
         }
       }}
-      title={f.tapada ? "Casilla tapada (click para ver)" : f.cara ? `${nombre(f.card)} - ${f.pos}` : "Carta boca abajo"}
+      onDragOver={onDrop ? (e) => { e.preventDefault(); e.stopPropagation(); } : undefined}
+      onDrop={onDrop ? (e) => { e.preventDefault(); e.stopPropagation(); onDrop(e); } : undefined}
+      title={f.tapada
+        ? "Casilla tapada (click para ver)"
+        : apiladas.length
+          ? `${nombre(f.card)} · ${apiladas.length} carta(s) debajo (click para ver la pila)`
+          : f.cara ? `${nombre(f.card)} - ${f.pos}` : "Carta boca abajo"}
       className={`absolute inset-0.5 origin-center transition-transform select-none ${
         rotada ? "rotate-90 scale-[0.72]" : ""
       }`}
       style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", touchAction: "manipulation" } as any}
     >
-      {f.tapada ? (
-        <div className="relative flex h-full w-full items-center justify-center border-2 border-paper/20 bg-[#0b0b10] shadow-[2px_2px_0_rgba(0,0,0,.8)]">
-          <div className="absolute inset-1 border border-paper/10" />
-          <span className="font-ui text-[9px] font-bold uppercase tracking-widest text-paper/25">tapada</span>
-        </div>
-      ) : f.cara ? (
-        <div className="card-face flex h-full w-full flex-col justify-between shadow-[2px_2px_0_rgba(0,0,0,.6)]">
-          <div className="h-1 w-full bg-violetdk" />
-          <div className="px-1 text-center font-ui font-bold uppercase leading-[1.02] text-ink line-clamp-3"
-            style={{ fontSize: compacto ? 6.5 : 9 }}
-          >
-            {nombre(f.card)}
+      {apiladas.slice(-3).map((m, i) => (
+        <div
+          key={m.uid || i}
+          className={`pointer-events-none absolute inset-0 border shadow-[1px_1px_0_rgba(0,0,0,.8)] ${
+            m.tapada || !m.cara ? "card-back" : "border-gold/70 bg-[#232033]"
+          }`}
+          style={{
+            transform: `translate(${-2 - (i + 1) * 3}px, ${2 + (i + 1) * 3}px)`,
+            zIndex: i + 1,
+          }}
+        />
+      ))}
+      <div className="relative z-10 h-full w-full">
+        {f.tapada ? (
+          <div className="relative flex h-full w-full items-center justify-center border-2 border-paper/20 bg-[#0b0b10] shadow-[2px_2px_0_rgba(0,0,0,.8)]">
+            <div className="absolute inset-1 border border-paper/10" />
+            <span className="font-ui text-[9px] font-bold uppercase tracking-widest text-paper/25">tapada</span>
           </div>
-          {f.atk !== null || f.def !== null ? (
-            <div
-              className="pb-0.5 text-center font-ui font-bold tabnum text-ink/80"
-              style={{ fontSize: compacto ? 6 : 8 }}
+        ) : f.cara ? (
+          <div className="card-face flex h-full w-full flex-col justify-between shadow-[2px_2px_0_rgba(0,0,0,.6)]">
+            <div className="h-1 w-full bg-violetdk" />
+            <div className="px-1 text-center font-ui font-bold uppercase leading-[1.02] text-ink line-clamp-3"
+              style={{ fontSize: compacto ? 6.5 : 9 }}
             >
-              {f.atk ?? "?"}/{f.def ?? "?"}
+              {nombre(f.card)}
             </div>
-          ) : (
-            <div className="pb-0.5 text-center font-ui text-ink/50" style={{ fontSize: compacto ? 6 : 8 }}>
-              {f.zona}
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="card-back h-full w-full shadow-[2px_2px_0_rgba(0,0,0,.6)]" />
+            {f.atk !== null || f.def !== null ? (
+              <div
+                className="pb-0.5 text-center font-ui font-bold tabnum text-ink/80"
+                style={{ fontSize: compacto ? 6 : 8 }}
+              >
+                {f.atk ?? "?"}/{f.def ?? "?"}
+              </div>
+            ) : (
+              <div className="pb-0.5 text-center font-ui text-ink/50" style={{ fontSize: compacto ? 6 : 8 }}>
+                {f.zona}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="card-back h-full w-full shadow-[2px_2px_0_rgba(0,0,0,.6)]" />
+        )}
+      </div>
+      {apiladas.length > 0 && (
+        <span className="pointer-events-none absolute -right-1 -top-1 z-20 border border-ink bg-gold px-1 font-ui text-[9px] font-black leading-tight text-ink tabnum shadow-[1px_1px_0_#000]">
+          ×{apiladas.length}
+        </span>
       )}
     </div>
   );
@@ -239,6 +268,7 @@ export function TableroJugador({
     onDragStart: (e: React.DragEvent) => { e.dataTransfer?.setData("text/plain", `f:${f.uid}`); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; },
     onContext: (e: { clientX: number; clientY: number; preventDefault?: () => void }) => h.onFichaContext(f, e),
     onClick: () => h.onFichaClick(f),
+    onDrop: (e: React.DragEvent) => h.onFichaDrop?.(f, e),
   });
 
 const cabecera = (

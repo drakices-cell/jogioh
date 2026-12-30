@@ -37,20 +37,38 @@ const OCULTA = (n: number): Card[] =>
 // Antes de enviar el estado a un rival: las cartas boca abajo o tapadas pierden
 // nombre, ATQ/DEF y cara, así solo se conoce el número de cartas en el campo.
 // En las casillas tapadas se conserva zona/slot/tapada para dibujar la casilla negra.
+// Se aplica también a las cartas apiladas debajo de cada ficha.
+function ocultarFicha(f: Ficha): Ficha {
+  const visible = !!f.cara && !f.tapada;
+  return {
+    ...f,
+    card: visible ? f.card : ({ cardType: "monster", Nombre: "carta oculta" } as Card),
+    cara: visible,
+    atk: visible ? f.atk : null,
+    def: visible ? f.def : null,
+    apiladas: f.apiladas?.map(ocultarFicha),
+  };
+}
+
 function paraRival(est: Jugador): Jugador {
   const out = structuredClone(est);
-  out.campo = out.campo.map((f) =>
-    f.cara && !f.tapada
-      ? f
-      : {
-          ...f,
-          card: { cardType: "monster", Nombre: "carta oculta" } as Card,
-          cara: false,
-          atk: null,
-          def: null,
-        }
-  );
+  out.campo = out.campo.map(ocultarFicha);
   return out;
+}
+
+// Ubica una ficha del campo, esté arriba de una pila o apilada debajo de otra.
+function fichaEnPila(j: Jugador, uid: string): { f: Ficha; lista: Ficha[]; idx: number; padre: Ficha | null } | null {
+  for (const top of j.campo) {
+    if (top.uid === uid) return { f: top, lista: j.campo, idx: j.campo.indexOf(top), padre: null };
+    const arr = top.apiladas || [];
+    const i = arr.findIndex((x) => x.uid === uid);
+    if (i >= 0) return { f: arr[i], lista: arr, idx: i, padre: top };
+  }
+  return null;
+}
+
+function todasFichas(j: Jugador): Ficha[] {
+  return j.campo.flatMap((f) => [f, ...(f.apiladas || [])]);
 }
 
 const TOPE_ZONA: Record<string, number> = { Mo: 6, Ma: 4, Pe: 2, Me: 2, C: 1 };
@@ -129,6 +147,9 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   const [cartaCompleta, setCartaCompleta] = useState<Card | null>(null);
   const [sel, setSel] = useState<number | null>(null);
   const [moverFicha, setMoverFicha] = useState<string | null>(null); // uid de ficha en campo a reubicar
+  const [apilarSel, setApilarSel] = useState<
+    { origen: "mano"; idx: number } | { origen: "campo"; uid: string } | { origen: "extra"; idx: number } | null
+  >(null); // carta elegida para poner encima/debajo de otra
   const [toast, setToast] = useState<{ texto: string; card?: Card } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [logMovil, setLogMovil] = useState(false);
@@ -150,7 +171,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     // estuviera bocarriba, solo su dueño (o compañero / operador local) puede mirarla.
     if (f.tapada || !f.cara) {
       if (!partida) return false;
-      const dueno = Object.values(partida.jugadores).find((j) => j.campo.some((x) => x.uid === f.uid));
+      const dueno = Object.values(partida.jugadores).find((j) => todasFichas(j).some((x) => x.uid === f.uid));
       return !dueno || puedeVerOcultas(dueno.id);
     }
     return true;
@@ -290,6 +311,29 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         while (arr.length > n) arr.pop();
         while (arr.length < n) arr.push(factory());
       };
+      const coincide = (a: string | undefined, b: string | undefined) =>
+        !!a && (a === b || norm(a) === norm(String(b || "")));
+      // Saca una carta de dentro de una pila y la envía a la zona indicada.
+      const sacarDePila = (destino: "cementerio" | "destierro" | "mano" | "deck" | "extra" | "campo") => {
+        for (const top of j.campo) {
+          const arr = top.apiladas || [];
+          const i = arr.findIndex((x) => coincide(nombre(x.card), datos?.carta));
+          if (i < 0) continue;
+          const [q] = arr.splice(i, 1);
+          if (!arr.length) delete top.apiladas;
+          if (destino === "campo") {
+            const z = zonaValida(q.card, top.zona)
+              ? top.zona
+              : ((["Mo", "Me", "Ma"].find((zz) => zonaValida(q.card, zz as ZonaId)) || top.zona) as ZonaId);
+            const s = slotLibre(j, z);
+            if (s < 0) j.cementerio.push(q.card);
+            else j.campo.push({ ...q, zona: z, slot: s, apiladas: q.apiladas?.length ? q.apiladas : undefined });
+          } else if (destino === "mano") j.mano.push(q.card);
+          else if (destino === "deck") { j.deck.push(q.card); j.deck = barajar(j.deck); }
+          else j[destino].push(q.card);
+          return;
+        }
+      };
       switch (accion) {
         case "robarCarta":
           j.deck.shift();
@@ -339,6 +383,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           break;
         }
         case "enviarCementerio": {
+          if (datos?.desde === "pila") { sacarDePila("cementerio"); break; }
           const i = j.campo.findIndex((x) => nombre(x.card) === datos?.carta);
           const i2 = i >= 0 ? i : j.campo.findIndex((x) => norm(nombre(x.card)) === norm(String(datos?.carta || "")));
           if (datos?.desde === "mano") {
@@ -353,6 +398,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           break;
         }
         case "desterrar": {
+          if (datos?.desde === "pila") { sacarDePila("destierro"); break; }
           const i = j.campo.findIndex((x) => nombre(x.card) === datos?.carta);
           const i2 = i >= 0 ? i : j.campo.findIndex((x) => norm(nombre(x.card)) === norm(String(datos?.carta || "")));
           if (datos?.desde === "mano") {
@@ -367,6 +413,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           break;
         }
         case "regresarMano": {
+          if (datos?.desde === "pila") { sacarDePila("mano"); break; }
           const i = j.campo.findIndex((x) => nombre(x.card) === datos?.carta);
           const i2 = i >= 0 ? i : j.campo.findIndex((x) => norm(nombre(x.card)) === norm(String(datos?.carta || "")));
           if (i2 >= 0) j.mano.push(j.campo.splice(i2, 1)[0].card);
@@ -470,6 +517,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           break;
         }
         case "guardarDeck": {
+          if (datos?.desde === "pila") { sacarDePila("deck"); break; }
           const i = j.campo.findIndex((x) => nombre(x.card) === datos?.carta);
           const i2 = i >= 0 ? i : j.campo.findIndex((x) => norm(nombre(x.card)) === norm(String(datos?.carta || "")));
           if (datos?.desde === "mano") {
@@ -483,6 +531,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
           break;
         }
         case "guardarExtra": {
+          if (datos?.desde === "pila") { sacarDePila("extra"); break; }
           const i = j.campo.findIndex((x) => nombre(x.card) === datos?.carta);
           const i2 = i >= 0 ? i : j.campo.findIndex((x) => norm(nombre(x.card)) === norm(String(datos?.carta || "")));
           if (datos?.desde === "mano") {
@@ -493,6 +542,53 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
             j.mano.pop();
           }
           j.extra.push({ cardType: "monster", Nombre: "carta oculta" } as Card);
+          break;
+        }
+        case "apilarCarta": {
+          // Quita la carta origen de donde estuviera (mano, campo o pila) y la
+          // coloca encima o debajo de la pila objetivo.
+          let src: Ficha | null = null;
+          const sIdx = j.campo.findIndex((x) => coincide(nombre(x.card), datos?.carta));
+          if (sIdx >= 0) src = j.campo.splice(sIdx, 1)[0];
+          if (!src) {
+            for (const top of j.campo) {
+              const arr = top.apiladas || [];
+              const i = arr.findIndex((x) => coincide(nombre(x.card), datos?.carta));
+              if (i >= 0) { src = arr.splice(i, 1)[0]; if (!arr.length) delete top.apiladas; break; }
+            }
+          }
+          if (!src && datos?.desde === "mano" && j.mano.length) {
+            const cc = j.mano.pop()!;
+            src = {
+              uid: nuevoUid(), card: cc, zona: "Mo", slot: 0, cara: true, pos: "ATK",
+              atk: esMonstruo(cc) ? atq(cc) : null, def: esMonstruo(cc) ? def(cc) : null,
+            };
+          }
+          const t = j.campo.find((x) => coincide(nombre(x.card), datos?.sobre));
+          if (!src || !t || t.uid === src.uid) break;
+          const srcDebajo = src.apiladas || [];
+          src.apiladas = undefined;
+          src.zona = t.zona;
+          src.slot = t.slot;
+          if (datos?.posicion === "debajo") {
+            t.apiladas = [...(t.apiladas || []), ...srcDebajo, src];
+            sincronizarPila(t);
+          } else {
+            src.apiladas = [...srcDebajo, ...(t.apiladas || []), t];
+            const k = j.campo.indexOf(t);
+            j.campo[k] = src;
+            sincronizarPila(src);
+          }
+          break;
+        }
+        case "desapilarCarta":
+          sacarDePila("campo");
+          break;
+        case "voltearEnPila": {
+          for (const top of j.campo) {
+            const q = (top.apiladas || []).find((x) => coincide(nombre(x.card), datos?.carta));
+            if (q) { q.cara = datos?.boca === "abajo" ? false : !q.cara; break; }
+          }
           break;
         }
         case "mostrarCarta":
@@ -636,8 +732,14 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       (accion === "colocarCarta" && datos?.boca === "abajo") ||
       (accion === "voltearCarta" && datos?.boca === "abajo") ||
       accion === "moverCartaCampo" ||
-      accion === "taparCasilla";
-    const datosPublicos = privado ? { ...datos, carta: undefined, intercambio: undefined } : datos;
+      accion === "taparCasilla" ||
+      accion === "apilarCarta" ||
+      accion === "desapilarCarta" ||
+      accion === "voltearEnPila" ||
+      datos?.desde === "pila";
+    const datosPublicos = privado
+      ? { ...datos, carta: undefined, cartaObj: undefined, sobre: undefined, pila: undefined, intercambio: undefined }
+      : datos;
     emit({ tipo: "log", hora: entrada.hora, jugador: yo.nombre, accion, datos: { ...datosPublicos, _counts: counts }, texto, pid: yoId });
     emitirEstado();
   }
@@ -788,6 +890,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       });
     }
     setMoverFicha(null);
+    setApilarSel(null);
   }
 
   // Tapar/destapar una casilla (propia o del rival): sigue en el registro y en
@@ -908,6 +1011,7 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     setModal(null);
     setSel(null);
     setMoverFicha(null);
+    setApilarSel(null);
   }
 
   function conFicha(uid: string, fn: (f: Ficha, j: Jugador) => void) {
@@ -954,8 +1058,12 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   function mover(src: Src, destino: "cementerio" | "destierro" | "mano" | "deck" | "extra") {
     if (!yo) return;
     let c: Card | null = null;
-    if (src.desde === "campo") c = yo.campo.find((x) => x.uid === src.uid)?.card || null;
-    else c = yo.mano[src.idx] || null;
+    let apiladas: Card[] = [];
+    if (src.desde === "campo") {
+      const f = yo.campo.find((x) => x.uid === src.uid);
+      c = f?.card || null;
+      if (f) apiladas = (f.apiladas || []).map((x) => x.card);
+    } else c = yo.mano[src.idx] || null;
     if (!c) return;
     const accion =
       destino === "cementerio"
@@ -967,25 +1075,171 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
             : destino === "deck"
               ? "guardarDeck"
               : "guardarExtra";
-    hacer(accion, { carta: nombre(c), cartaObj: c, desde: src.desde }, (p) => {
+    hacer(accion, { carta: nombre(c), cartaObj: c, desde: src.desde, materias: apiladas.length }, (p) => {
       const j = p.jugadores[yoId];
+      const moverCarta = (cc: Card) => {
+        if (destino === "cementerio") j.cementerio.push(cc);
+        else if (destino === "destierro") j.destierro.push(cc);
+        else if (destino === "mano") j.mano.push(cc);
+        else if (destino === "deck") j.deck.push(cc);
+        else j.extra.push(cc);
+      };
       let cc: Card | null = null;
+      let mats: Card[] = [];
       if (src.desde === "campo") {
         const i = j.campo.findIndex((x) => x.uid === src.uid);
-        if (i >= 0) cc = j.campo.splice(i, 1)[0].card;
+        if (i >= 0) {
+          const [f] = j.campo.splice(i, 1);
+          cc = f.card;
+          mats = (f.apiladas || []).map((x) => x.card);
+        }
       } else if (src.desde === "mano" && j.mano[src.idx]) {
         cc = j.mano.splice(src.idx, 1)[0];
       }
       if (!cc) return;
-      if (destino === "cementerio") j.cementerio.push(cc);
-      else if (destino === "destierro") j.destierro.push(cc);
-      else if (destino === "mano") j.mano.push(cc);
-      else if (destino === "deck") {
-        j.deck.push(cc);
-        j.deck = barajar(j.deck);
-      } else j.extra.push(cc);
+      moverCarta(cc);
+      mats.forEach(moverCarta);
+      if (destino === "deck") j.deck = barajar(j.deck);
     });
     setSel(null);
+    setApilarSel(null);
+  }
+
+  /* ---------------- apilado manual (materias / pilas) ---------------- */
+  type OrigenApilar =
+    | { origen: "mano"; idx: number }
+    | { origen: "campo"; uid: string }
+    | { origen: "extra"; idx: number };
+
+  // Mantiene zona/slot de las cartas apiladas sincronizados con la carta superior.
+  function sincronizarPila(top: Ficha) {
+    (top.apiladas || []).forEach((m) => {
+      m.zona = top.zona;
+      m.slot = top.slot;
+    });
+  }
+
+  function apilarCarta(origen: OrigenApilar, objetivoUid: string, modo: "encima" | "debajo") {
+    if (!yo) return;
+    const objetivo = yo.campo.find((x) => x.uid === objetivoUid);
+    if (!objetivo) { notificar("Elige una carta del campo como base de la pila."); setApilarSel(null); return; }
+    if (objetivo.bloqueo) { notificar("Una casilla bloqueada no puede servir de base."); setApilarSel(null); return; }
+    const srcCard =
+      origen.origen === "mano" ? yo.mano[origen.idx]
+        : origen.origen === "extra" ? yo.extra[origen.idx]
+          : fichaEnPila(yo, origen.uid)?.f.card;
+    if (!srcCard) { notificar("La carta elegida ya no está disponible."); setApilarSel(null); return; }
+    if (origen.origen === "campo" && origen.uid === objetivoUid) {
+      notificar("No puedes apilar una carta sobre sí misma.");
+      setApilarSel(null);
+      return;
+    }
+    hacer(
+      "apilarCarta",
+      { carta: nombre(srcCard), sobre: nombre(objetivo.card), posicion: modo, desde: origen.origen, zona: objetivo.zona, slot: objetivo.slot ?? 0 },
+      (p) => {
+        const j = p.jugadores[yoId];
+        const t = j.campo.find((x) => x.uid === objetivoUid);
+        if (!t) return;
+        let src: Ficha | null = null;
+        if (origen.origen === "mano" || origen.origen === "extra") {
+          const lista = origen.origen === "mano" ? j.mano : j.extra;
+          const c = lista.splice(origen.idx, 1)[0];
+          if (!c) return;
+          src = {
+            uid: nuevoUid(), card: c, zona: t.zona, slot: t.slot, cara: true, pos: "ATK",
+            atk: esMonstruo(c) ? atq(c) : null, def: esMonstruo(c) ? def(c) : null,
+          };
+        } else {
+          const hallada = fichaEnPila(j, origen.uid);
+          if (!hallada) return;
+          src = hallada.lista.splice(hallada.idx, 1)[0];
+        }
+        if (!src || src.uid === t.uid) return;
+        const srcDebajo = src.apiladas || [];
+        src.apiladas = undefined;
+        src.zona = t.zona;
+        src.slot = t.slot;
+        if (modo === "encima") {
+          // La carta elegida queda arriba; la base y sus materiales van debajo.
+          src.apiladas = [...srcDebajo, ...(t.apiladas || []), t];
+          const k = j.campo.indexOf(t);
+          j.campo[k] = src;
+          sincronizarPila(src);
+        } else {
+          // La carta elegida se agrega como material debajo de la base.
+          t.apiladas = [...(t.apiladas || []), ...srcDebajo, src];
+          sincronizarPila(t);
+        }
+      }
+    );
+    setApilarSel(null);
+    setMoverFicha(null);
+    setSel(null);
+    setModal(null);
+    notificar(
+      modo === "encima"
+        ? "Carta puesta encima. Haz click en la pila para ver y mover cada carta."
+        : "Carta puesta debajo como material. Haz click en la pila para verla."
+    );
+  }
+
+  function moverDesdePila(
+    pilaUid: string,
+    childUid: string,
+    destino: "cementerio" | "destierro" | "mano" | "deck" | "extra" | "campo"
+  ) {
+    if (!yo) return;
+    const hallada = fichaEnPila(yo, childUid);
+    if (!hallada?.padre || hallada.padre.uid !== pilaUid) return;
+    const f = hallada.f;
+    const accion =
+      destino === "campo" ? "desapilarCarta"
+        : destino === "cementerio" ? "enviarCementerio"
+          : destino === "destierro" ? "desterrar"
+            : destino === "mano" ? "regresarMano"
+              : destino === "deck" ? "guardarDeck" : "guardarExtra";
+    hacer(accion, { carta: nombre(f.card), cartaObj: f.card, desde: "pila", destino, pilaUid, childUid }, (p) => {
+      const j = p.jugadores[yoId];
+      const top = j.campo.find((x) => x.uid === pilaUid);
+      if (!top?.apiladas) return;
+      const i = top.apiladas.findIndex((x) => x.uid === childUid);
+      if (i < 0) return;
+      const [q] = top.apiladas.splice(i, 1);
+      if (!top.apiladas.length) delete top.apiladas;
+      if (destino === "campo") {
+        const z = zonaValida(q.card, top.zona)
+          ? top.zona
+          : ((["Mo", "Me", "Ma"].find((zz) => zonaValida(q.card, zz as ZonaId)) || top.zona) as ZonaId);
+        const s = slotLibre(j, z);
+        if (s < 0) {
+          j.cementerio.push(q.card);
+          notificar("No hay casilla libre: la carta fue al cementerio.");
+        } else {
+          j.campo.push({ ...q, zona: z, slot: s, apiladas: q.apiladas?.length ? q.apiladas : undefined });
+        }
+      } else if (destino === "cementerio") j.cementerio.push(q.card);
+      else if (destino === "destierro") j.destierro.push(q.card);
+      else if (destino === "mano") j.mano.push(q.card);
+      else if (destino === "deck") { j.deck.push(q.card); j.deck = barajar(j.deck); }
+      else j.extra.push(q.card);
+    });
+  }
+
+  function voltearEnPila(pilaUid: string, childUid: string) {
+    if (!yo) return;
+    const hallada = fichaEnPila(yo, childUid);
+    if (!hallada?.padre || hallada.padre.uid !== pilaUid) return;
+    const cara = !hallada.f.cara;
+    hacer(
+      "voltearEnPila",
+      { carta: nombre(hallada.f.card), boca: cara ? "arriba" : "abajo", pilaUid, childUid },
+      (p) => {
+        const top = p.jugadores[yoId].campo.find((x) => x.uid === pilaUid);
+        const q = top?.apiladas?.find((x) => x.uid === childUid);
+        if (q) q.cara = cara;
+      }
+    );
   }
 
   function regresarDelCementerio(i: number, destino: "mano" | "Mo" | "Me") {
@@ -1161,6 +1415,11 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       items.push({ label: "Bloquear esta casilla (negra)", onClick: () => bloquearCasillaEn(z, slot, ownerId) });
     }
     if (delYo && sel !== null) items.push({ label: "Colocar carta seleccionada aquí", onClick: () => intentarColocar(sel, z, slot) });
+    if (delYo && apilarSel && ocupante && !ocupante.bloqueo) {
+      items.push({ label: "Apilar la carta elegida ENCIMA de esta", onClick: () => apilarCarta(apilarSel, ocupante.uid, "encima") });
+      items.push({ label: "Apilar la carta elegida DEBAJO de esta", onClick: () => apilarCarta(apilarSel, ocupante.uid, "debajo") });
+    }
+    if (apilarSel) items.push({ label: "Cancelar apilado", onClick: () => { setApilarSel(null); notificar("Apilado cancelado."); } });
     items.push({ sep: true, label: "", onClick: () => {} });
     items.push({ label: "Info de zona", onClick: () => notificar(`${dueno.nombre} · ${ZONAS[z]}: casilla ${slot + 1}.`) });
     return items;
@@ -1179,17 +1438,32 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       if (visible) {
         items.push({ label: "Ver carta completa", onClick: () => setCartaCompleta(f.card) });
         items.push({ label: "Ver información de la carta", onClick: () => setModal({ t: "info", f }) });
+        if (f.apiladas?.length) items.push({ label: `Ver pila del rival (${f.apiladas.length} debajo)`, onClick: () => setModal({ t: "pila", f, ownerId }) });
       } else {
         items.push({ label: "Carta boca abajo o tapada del rival", onClick: () => notificar("No puedes ver el contenido de esta casilla.") });
       }
       return items;
     }
     const esMon = esMonstruo(f.card);
-    const items: MenuItem[] = [
+    const items: MenuItem[] = [];
+    if (apilarSel) {
+      items.push({ label: "Poner la carta elegida ENCIMA de esta", onClick: () => apilarCarta(apilarSel, f.uid, "encima") });
+      items.push({ label: "Poner la carta elegida DEBAJO de esta", onClick: () => apilarCarta(apilarSel, f.uid, "debajo") });
+      items.push({ label: "Cancelar apilado", onClick: () => { setApilarSel(null); notificar("Apilado cancelado."); } });
+      items.push({ sep: true, label: "", onClick: () => {} });
+    }
+    items.push(
       { label: "Mover a otra casilla", onClick: () => { setMoverFicha(f.uid); setSel(null); notificar("Elige la casilla destino: clic en una casilla vacía o sobre otra carta para intercambiar."); } },
+      { label: "Poner cartas en esta pila…", onClick: () => setModal({ t: "apilarElegir", objetivoUid: f.uid }) },
+      { label: "Apilar esta carta encima de otra…", onClick: () => { setApilarSel({ origen: "campo", uid: f.uid }); setSel(null); setMoverFicha(null); notificar("Ahora haz click en la carta del campo que quedará debajo (o elige «Encima/Debajo» en su menú)."); } },
+    );
+    if (f.apiladas?.length) {
+      items.push({ label: `Ver pila (${f.apiladas.length} carta(s) debajo)`, onClick: () => setModal({ t: "pila", f, ownerId }) });
+    }
+    items.push(
       { label: f.tapada ? "Destapar casilla (mostrar al rival)" : "Tapar casilla (ocultar al rival)", onClick: () => taparFichaDe(f, ownerId) },
       { label: f.cara ? "Voltear boca abajo" : "Voltear boca arriba", onClick: () => voltear(f) },
-    ];
+    );
     if (esMon) {
       items.push({
         label: f.pos === "ATK" ? "Cambiar a DEF" : "Cambiar a ATK",
@@ -1259,6 +1533,14 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       const rival = cfg?.orden.find((id) => id !== yoId);
       if (rival) items.push({ label: `Dar carta a ${rival}`, onClick: () => setModal({ t: "dar", idx }) });
     }
+    items.push({
+      label: "Apilar esta carta encima/debajo de otra…",
+      onClick: () => {
+        setApilarSel({ origen: "mano", idx });
+        setSel(null);
+        notificar("Ahora haz click en la carta del campo donde quieres apilarla (o usa su menú «Encima/Debajo»).");
+      },
+    });
     items.push({ sep: true, label: "", onClick: () => {} });
     items.push({ label: "Enviar al cementerio", onClick: () => mover({ desde: "mano", idx }, "cementerio") });
     items.push({ label: "Desterrar", onClick: () => mover({ desde: "mano", idx }, "destierro") });
@@ -1322,9 +1604,16 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
   const lpDe = (j: Jugador) =>
     partida.modo === "2v2" ? partida.teamLP[j.equipo as 1 | 2] : j.lp;
 
+  const duenoFicha = (uid: string) =>
+    partida ? Object.values(partida.jugadores).find((j) => todasFichas(j).some((x) => x.uid === uid))?.id : undefined;
+
   const handlers: Handlers = {
     onZonaClick: (z, slot) => {
       if (!yo) return;
+      if (apilarSel) {
+        notificar("Para apilar, haz click sobre una carta del campo, no en una casilla vacía.");
+        return;
+      }
       if (z === "CE") return setModal({ t: "ce" });
       if (z === "DC") return setModal({ t: "dc" });
       if (z === "DK") return sel !== null ? setCtx({ x: window.innerWidth / 2, y: window.innerHeight / 2, items: menuDeck(sel) }) : robar();
@@ -1347,6 +1636,12 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
       setCtx({ x: e.clientX, y: e.clientY, items: moverFicha && owner === yoId ? menuZona(f.zona, f.slot ?? 0, owner) : menuFicha(f, owner) });
     },
     onFichaClick: (f) => {
+      const ownerId = duenoFicha(f.uid);
+      if (apilarSel) {
+        if (ownerId !== yoId) { notificar("Solo puedes apilar en tus propias cartas."); return; }
+        setModal({ t: "apilarConfirm", origen: apilarSel, objetivoUid: f.uid });
+        return;
+      }
       if (moverFicha) {
         moverFichaCampo(moverFicha, f.zona, f.slot ?? 0);
         return;
@@ -1355,11 +1650,29 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
         notificar(f.tapada ? "Casilla tapada: solo su dueño puede ver el contenido." : "Carta boca abajo del rival: no puedes ver su información.");
         return;
       }
+      if (f.apiladas?.length) {
+        setModal({ t: "pila", f, ownerId });
+        return;
+      }
       setModal({ t: "info", f });
     },
     onDrop: (z, slot, e) => soltar(z, slot, e.dataTransfer.getData("text/plain")),
-    onFichaDrop: (f, e) => { e.preventDefault(); e.stopPropagation(); const d = e.dataTransfer.getData("text/plain"); if (d.startsWith("f:")) moverFichaCampo(d.slice(2), f.zona, f.slot ?? 0); },
-    seleccion: sel !== null ? { origen: "mano", idx: sel } : null,
+    onFichaDrop: (f, e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const d = e.dataTransfer.getData("text/plain");
+      if (!d) return;
+      if (duenoFicha(f.uid) !== yoId) { notificar("Solo puedes apilar sobre tus propias cartas."); return; }
+      if (moverFicha && d.startsWith("f:")) {
+        moverFichaCampo(d.slice(2), f.zona, f.slot ?? 0);
+        return;
+      }
+      if (d.startsWith("i:")) apilarCarta({ origen: "mano", idx: parseInt(d.slice(2), 10) }, f.uid, "encima");
+      else if (d.startsWith("f:")) apilarCarta({ origen: "campo", uid: d.slice(2) }, f.uid, "encima");
+    },
+    seleccion: sel !== null ? { origen: "mano", idx: sel }
+      : apilarSel ? { origen: apilarSel.origen === "campo" ? "campo" : "mano", idx: apilarSel.origen === "campo" ? undefined : apilarSel.idx, uid: apilarSel.origen === "campo" ? apilarSel.uid : undefined }
+        : null,
   };
   (handlers as any).yoId = yoId;
 
@@ -1655,6 +1968,18 @@ export default function Game({ salir, ir }: { salir: () => void; ir: (r: string)
     onInfo: (c: Card) => setInfoCard(c),
     onVerCompleta: (c: Card) => setCartaCompleta(c),
     onVerDeck: verCartaDeck,
+    onApilar: apilarCarta,
+    onMoverPila: moverDesdePila,
+    onVoltearPila: voltearEnPila,
+    onCancelarApilar: () => setApilarSel(null),
+    onAbrirApilar: (uid: string) => setModal({ t: "apilarElegir", objetivoUid: uid }),
+    onElegirApilar: (o: any) => {
+      setApilarSel(o);
+      setSel(null);
+      setMoverFicha(null);
+      notificar("Ahora haz click en la carta del campo donde quieres apilarla (o usa «Encima/Debajo» en su menú).");
+    },
+    esLocal,
     catalogo: cards,
   };
 
@@ -1763,6 +2088,9 @@ function modalTitulo(m: any): string {
     stat: "Modificar estadística",
     lp: "Modificar puntos de vida",
     dar: "Dar carta a otro jugador",
+    pila: "Pila de cartas",
+    apilarConfirm: "Apilar carta",
+    apilarElegir: "Poner cartas en la pila",
   };
   return t[m.t] || "Acción";
 }
@@ -1785,6 +2113,13 @@ function ContenidoModal({
   onInfo,
   onVerCompleta,
   onVerDeck,
+  onApilar,
+  onMoverPila,
+  onVoltearPila,
+  onCancelarApilar,
+  onAbrirApilar,
+  onElegirApilar,
+  esLocal,
   catalogo,
 }: any) {
   const [valor, setValor] = useState<string>("");
@@ -1866,6 +2201,171 @@ function ContenidoModal({
         <div className="flex gap-2">
           <Btn onClick={onCerrar}>Cerrar</Btn>
         </div>
+      </div>
+    );
+  }
+
+  if (modal.t === "pila") {
+    const ownerId = modal.ownerId || yoId;
+    const dueno = partida.jugadores[ownerId];
+    const current: Ficha | undefined = dueno?.campo.find((x: Ficha) => x.uid === modal.f?.uid) || modal.f;
+    if (!current) return <p className="font-ui uppercase tracking-widest text-paper/60">La pila ya no está en el campo.</p>;
+    const esDuenio = ownerId === yoId;
+    const apiladas: Ficha[] = current.apiladas || [];
+    const puedeVer = (m: Ficha) => esLocal || esDuenio || (!!m.cara && !m.tapada);
+    return (
+      <div className="space-y-4">
+        <p className="font-ui text-xs uppercase tracking-wider text-gold">
+          {dueno?.nombre || ownerId} · {current.zona} · {apiladas.length} carta(s) debajo
+        </p>
+        <div className="flex items-center gap-3 border-2 border-gold bg-gold/5 p-3">
+          <div className="w-20 shrink-0">
+            <CardTile card={current.card} onClick={() => onVerCompleta(current.card)} className="aspect-[3/4] cursor-pointer" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="font-display text-2xl font-black italic text-gold">{nombre(current.card)}</p>
+            <p className="font-ui text-[11px] uppercase tracking-wider text-paper/60">
+              Carta superior · {current.pos} · {current.cara ? "boca arriba" : "boca abajo"}
+            </p>
+            {esDuenio && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Btn variante="violet" onClick={() => onAbrirApilar(current.uid)}>
+                  Poner cartas en esta pila…
+                </Btn>
+                <Btn variante="ghost" onClick={() => onInfo(current.card)}>Ver info</Btn>
+              </div>
+            )}
+          </div>
+        </div>
+        <Rotulo className="text-gold">Cartas debajo (de arriba hacia abajo)</Rotulo>
+        {apiladas.length === 0 ? (
+          <p className="py-4 text-center font-ui text-xs uppercase tracking-widest text-paper/50">No hay cartas debajo.</p>
+        ) : (
+          <div className="max-h-[45vh] space-y-2 overflow-y-auto pr-1">
+            {[...apiladas].reverse().map((m) => {
+              const visible = puedeVer(m);
+              return (
+                <div key={m.uid} className="flex flex-wrap items-center gap-3 border border-ink3 bg-ink p-2">
+                  {visible ? (
+                    <CardTile card={m.card} onClick={() => onVerCompleta(m.card)} className="h-14 w-10 shrink-0 cursor-pointer" compacta />
+                  ) : (
+                    <div className="card-back h-14 w-10 shrink-0 border border-ink3" title="Carta oculta" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="font-ui text-sm font-bold uppercase tracking-wider text-gold">
+                      {visible ? nombre(m.card) : "Carta oculta"}
+                    </p>
+                    <p className="font-ui text-[10px] uppercase tracking-wider text-paper/50">
+                      {m.pos} · {m.cara ? "boca arriba" : "boca abajo"}{m.tapada ? " · tapada" : ""}
+                    </p>
+                    {esDuenio && (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        <button onClick={() => onMoverPila(current.uid, m.uid, "cementerio")} className="border border-ink3 px-1.5 py-0.5 font-ui text-[10px] uppercase text-paper/80 hover:border-gold hover:text-gold">→ Cementerio</button>
+                        <button onClick={() => onMoverPila(current.uid, m.uid, "mano")} className="border border-ink3 px-1.5 py-0.5 font-ui text-[10px] uppercase text-paper/80 hover:border-gold hover:text-gold">→ Mano</button>
+                        <button onClick={() => onMoverPila(current.uid, m.uid, "destierro")} className="border border-ink3 px-1.5 py-0.5 font-ui text-[10px] uppercase text-paper/80 hover:border-gold hover:text-gold">→ Destierro</button>
+                        <button onClick={() => onMoverPila(current.uid, m.uid, "campo")} className="border border-gold px-1.5 py-0.5 font-ui text-[10px] uppercase text-gold hover:bg-gold hover:text-ink">→ Campo</button>
+                        <button onClick={() => onMoverPila(current.uid, m.uid, "deck")} className="border border-ink3 px-1.5 py-0.5 font-ui text-[10px] uppercase text-paper/80 hover:border-gold hover:text-gold">→ Deck</button>
+                        <button onClick={() => onMoverPila(current.uid, m.uid, "extra")} className="border border-ink3 px-1.5 py-0.5 font-ui text-[10px] uppercase text-paper/80 hover:border-gold hover:text-gold">→ Extra</button>
+                        <button onClick={() => onVoltearPila(current.uid, m.uid)} className="border border-ink3 px-1.5 py-0.5 font-ui text-[10px] uppercase text-paper/80 hover:border-gold hover:text-gold">{m.cara ? "Voltear" : "Mostrar"}</button>
+                        {visible && <button onClick={() => onInfo(m.card)} className="border border-ink3 px-1.5 py-0.5 font-ui text-[10px] uppercase text-paper/80 hover:border-gold hover:text-gold">Ver info</button>}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {esDuenio && (
+          <p className="font-ui text-[11px] uppercase tracking-wider text-paper/50">
+            Todo se hace a mano: arrastra una carta de tu mano o del campo sobre esta carta para ponerla encima, o elige «Poner cartas en esta pila…».
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  if (modal.t === "apilarConfirm") {
+    const origen = modal.origen;
+    const objetivo = yo.campo.find((x: Ficha) => x.uid === modal.objetivoUid);
+    const c: Card | undefined = origen.origen === "mano" ? yo.mano[origen.idx]
+      : origen.origen === "extra" ? yo.extra[origen.idx]
+        : yo.campo.flatMap((x: Ficha) => [x, ...(x.apiladas || [])]).find((x: Ficha) => x.uid === origen.uid)?.card;
+    if (!objetivo || !c) return <p className="font-ui uppercase tracking-widest text-paper/60">Las cartas ya no están disponibles.</p>;
+    return (
+      <div className="space-y-4">
+        <p className="font-ui text-sm uppercase tracking-wider text-paper/70">
+          ¿Cómo quieres apilar <b className="text-gold">{nombre(c)}</b> con <b className="text-gold">{nombre(objetivo.card)}</b>?
+        </p>
+        <div className="flex items-center justify-center gap-4">
+          <div className="w-28 text-center">
+            <CardTile card={c} className="aspect-[3/4]" />
+            <p className="mt-1 font-ui text-[10px] uppercase tracking-wider text-paper/60">Carta elegida</p>
+          </div>
+          <span className="font-display text-3xl font-black italic text-gold">+</span>
+          <div className="w-28 text-center">
+            <CardTile card={objetivo.card} className="aspect-[3/4]" />
+            <p className="mt-1 font-ui text-[10px] uppercase tracking-wider text-paper/60">En el campo</p>
+          </div>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Btn onClick={() => onApilar(origen, objetivo.uid, "encima")}>
+            Poner ENCIMA de {nombre(objetivo.card)}
+          </Btn>
+          <Btn variante="violet" onClick={() => onApilar(origen, objetivo.uid, "debajo")}>
+            Poner DEBAJO de {nombre(objetivo.card)}
+          </Btn>
+        </div>
+        <p className="font-ui text-[11px] uppercase tracking-wider text-paper/50">
+          «Encima» deja la carta elegida arriba y la del campo como material debajo (ideal para invocar un Xyz sobre sus tributos). «Debajo» agrega la carta elegida como material de la pila.
+        </p>
+        <Btn variante="ghost" onClick={() => { onCancelarApilar(); onCerrar(); }}>Cancelar</Btn>
+      </div>
+    );
+  }
+
+  if (modal.t === "apilarElegir") {
+    const objetivo = yo.campo.find((x: Ficha) => x.uid === modal.objetivoUid);
+    if (!objetivo) return <p className="font-ui uppercase tracking-widest text-paper/60">La pila ya no está en el campo.</p>;
+    const filas: { key: string; card: Card; origen: any }[] = [
+      ...yo.mano.map((c: Card, i: number) => ({ key: `m${i}`, card: c, origen: { origen: "mano", idx: i } })),
+      ...yo.campo.flatMap((x: Ficha) => [x, ...(x.apiladas || [])])
+        .filter((x: Ficha) => x.uid !== objetivo.uid)
+        .map((x: Ficha) => ({ key: x.uid, card: x.card, origen: { origen: "campo", uid: x.uid } })),
+    ];
+    return (
+      <div className="space-y-3">
+        <p className="font-ui text-sm uppercase tracking-wider text-paper/70">
+          Elige una carta para poner <b className="text-gold">encima</b> o <b className="text-gold">debajo</b> de{" "}
+          <b className="text-gold">{nombre(objetivo.card)}</b>.
+        </p>
+        {filas.length === 0 ? (
+          <p className="py-6 text-center font-ui text-xs uppercase tracking-widest text-paper/50">No hay cartas disponibles.</p>
+        ) : (
+          <div className="max-h-[50vh] space-y-1.5 overflow-y-auto pr-1">
+            {filas.map((f) => (
+              <div key={f.key} className="flex flex-wrap items-center gap-2 border border-ink3 bg-ink p-1.5">
+                <CardTile card={f.card} className="h-12 w-9 shrink-0" compacta />
+                <span className="min-w-0 flex-1 truncate font-ui text-xs font-bold uppercase tracking-wider text-paper">
+                  {nombre(f.card)}
+                </span>
+                <button
+                  onClick={() => onApilar(f.origen, objetivo.uid, "encima")}
+                  className="border border-gold px-2 py-1 font-ui text-[10px] uppercase text-gold hover:bg-gold hover:text-ink"
+                >
+                  Encima
+                </button>
+                <button
+                  onClick={() => onApilar(f.origen, objetivo.uid, "debajo")}
+                  className="border border-violetdk bg-violetdk/20 px-2 py-1 font-ui text-[10px] uppercase text-paper hover:bg-violetdk hover:text-paper"
+                >
+                  Debajo
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <Btn variante="ghost" onClick={onCerrar}>Cancelar</Btn>
       </div>
     );
   }
@@ -2004,6 +2504,15 @@ function ContenidoModal({
               <Btn onClick={() => onInvocar(parseInt(destino.slice(4), 10), "Mo", "ATK")}>Zona Mo · ATK</Btn>
               <Btn variante="violet" onClick={() => onInvocar(parseInt(destino.slice(4), 10), "Mo", "DEF")}>
                 Zona Mo · DEF
+              </Btn>
+              <Btn
+                onClick={() => {
+                  onElegirApilar({ origen: "extra", idx: parseInt(destino.slice(4), 10) });
+                  setDestino("");
+                  onCerrar();
+                }}
+              >
+                Apilar sobre una carta del campo…
               </Btn>
               <Btn variante="ghost" onClick={() => setDestino("")}>
                 Cancelar

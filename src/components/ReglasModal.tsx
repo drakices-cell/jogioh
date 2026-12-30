@@ -41,6 +41,16 @@ export function ReglasModal({ onClose }: { onClose: () => void }) {
         </section>
 
         <section className="space-y-2">
+          <Rotulo className="text-gold">Pilas y apilado manual (materias Xyz)</Rotulo>
+          <ul className="list-disc space-y-1 pl-5">
+            <li><b className="text-paper">Apilar a mano:</b> arrastra una carta de tu mano o del campo <b>encima de otra carta</b> del campo para ponerla arriba (la carta del campo pasa a quedar debajo como material). También puedes usar «Apilar esta carta encima/debajo de otra…» desde el menú de una carta de tu mano, del campo o del Extra Deck, o «Poner cartas en esta pila…» desde el menú de una carta del campo.</li>
+            <li><b className="text-paper">Encima o debajo:</b> al elegir una carta y hacer click sobre otra (o usar su menú) decide «Poner ENCIMA» —la elegida queda arriba y la base y sus materiales debajo, ideal para invocar un Xyz sobre sus tributos— o «Poner DEBAJO» —la elegida se agrega como material bajo la carta superior.</li>
+            <li><b className="text-paper">Ver y sacar cada carta:</b> las pilas muestran una esquina con el número de cartas debajo. Haz <b>click en la carta superior</b> para abrir la pila y actuar sobre cada carta por separado: «→ Cementerio», «→ Mano», «→ Destierro», «→ Campo» (desapilar a una casilla libre), «→ Deck», «→ Extra», voltear o ver su información. Nada se quita automáticamente: tú decides cuándo se retira cada material.</li>
+            <li><b className="text-paper">Mover la pila:</b> si mueves o envías la carta superior de una pila a otra zona, las cartas apiladas debajo la siguen. Para separar solo una, ábrela y elige esa carta.</li>
+          </ul>
+        </section>
+
+        <section className="space-y-2">
           <Rotulo className="text-gold">2. Reglas de cartas, efectos, cadenas y prioridad</Rotulo>
           <ul className="list-disc space-y-1 pl-5">
             <li><b className="text-paper">Regla de oro:</b> el texto de una carta prevalece sobre las reglas generales cuando hay contradicción.</li>
